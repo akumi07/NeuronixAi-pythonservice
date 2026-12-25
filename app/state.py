@@ -10,6 +10,8 @@ from app import prompts
 from app.contracts import AgentName, ApiModel, HistoryMessage, TokenEvent
 from app.java_client import DocumentSearch
 from app.llm import Models, Role
+from app.tools import ToolBox
+from app.web import WebSearch
 
 HISTORY_CHARS = 24_000  # about 6,000 tokens
 
@@ -36,6 +38,8 @@ class Services:
 
     models: Models
     documents: DocumentSearch
+    tools: ToolBox
+    web: WebSearch | None  # None: not set up
 
 
 def emit(event: ApiModel) -> None:

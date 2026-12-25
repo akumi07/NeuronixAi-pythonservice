@@ -8,6 +8,8 @@ from langgraph.runtime import Runtime
 from app import guardrails
 from app.agents import build, simple
 from app.agents.knowledge import knowledge
+from app.agents.planning import planning
+from app.agents.research import research
 from app.contracts import AgentName, RouteEvent, TokenEvent
 from app.llm import AiUnavailable
 from app.routing import choose_route
@@ -54,17 +56,12 @@ async def route(state: TurnState, runtime: Runtime[Services]) -> TurnState:
     }
 
 
-async def not_connected(state: TurnState) -> TurnState:
-    emit(TokenEvent(text=f"The {state['agent']} agent is not connected yet."))
-    return {}
-
-
 AGENTS = {
     "general": simple.general,
-    "planning": simple.planning,
+    "planning": planning,
     "coding": simple.coding,
     "knowledge": knowledge,
-    "research": not_connected,
+    "research": research,
 }
 
 

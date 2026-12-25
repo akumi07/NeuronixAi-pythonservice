@@ -14,9 +14,11 @@ from app.contracts import (
     CitationsEvent,
     ErrorEvent,
     RouteEvent,
+    SourcesEvent,
     StageEvent,
     TokenEvent,
     TokenUsage,
+    WebSource,
 )
 from app.guardrails import OutputGuard
 from app.java_client import DocumentsUnavailable
@@ -43,6 +45,7 @@ class TurnRunner:
         guard = OutputGuard(self._own_secrets)
         answer: list[str] = []
         citations: list[Citation] = []
+        sources: list[WebSource] = []
         stages: list[AgentName] = []
         agent, reason = request.selected_agent or AgentName.GENERAL, ""
         outcome = "stopped"
@@ -66,6 +69,9 @@ class TurnRunner:
                 if isinstance(event, CitationsEvent):
                     citations += event.citations
                     continue
+                if isinstance(event, SourcesEvent):
+                    sources += event.sources
+                    continue
                 if isinstance(event, RouteEvent):
                     agent, reason = event.agent, event.route_reason
                 elif isinstance(event, StageEvent) and event.status == "completed":
@@ -78,6 +84,7 @@ class TurnRunner:
                 agent=agent,
                 route_reason=reason,
                 citations=citations,
+                sources=sources,
                 stages=stages,
                 thread_id=str(request.conversation_id),
                 status="completed",

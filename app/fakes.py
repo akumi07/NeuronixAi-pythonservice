@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from app.contracts import RetrievedChunk
 from app.llm import AiUnavailable, Role, T, usage_var
+from app.web import SearchResult
 
 
 class FakeDocuments:
@@ -27,6 +28,24 @@ class FakeDocuments:
     ) -> list[RetrievedChunk]:
         self.queries.append(query)
         return self.chunks[:top_k]
+
+
+class FakeWeb:
+    async def search(self, query: str) -> list[SearchResult]:
+        return [
+            SearchResult(f"Test result for {query}", "https://example.com/", "This is not a real result.")
+        ]
+
+    async def read(self, url: str) -> str:
+        return f"Test page at {url}"
+
+
+class FakeToolBox:
+    def __init__(self) -> None:
+        self.tools: list[BaseTool] = []
+
+    async def load(self) -> list[BaseTool]:
+        return self.tools
 
 
 class FakeModels:

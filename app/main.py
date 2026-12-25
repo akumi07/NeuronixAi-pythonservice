@@ -7,16 +7,26 @@ from fastapi import FastAPI
 from app.api.chat import router as chat_router
 from app.config import Settings, get_settings
 from app.errors import register_error_handlers
-from app.fakes import FakeDocuments, FakeModels
+from app.fakes import FakeDocuments, FakeModels, FakeToolBox, FakeWeb
 from app.graph import build_graph
 from app.java_client import JavaDocumentSearch
 from app.llm import OpenAiModels
 from app.logging_setup import setup_logging
 from app.middleware import CorrelationIdMiddleware
 from app.state import Services
+from app.tools import McpToolBox
 from app.turns import TurnRunner
+from app.web import TavilySearch, WebSearch
 
 log = logging.getLogger("app.main")
+
+
+def create_web(settings: Settings) -> WebSearch | None:
+    if settings.fake_ai:
+        return FakeWeb()
+    if settings.tavily_api_key is None:
+        return None
+    return TavilySearch(settings.tavily_api_key.get_secret_value(), settings.research_allowed_domains)
 
 
 def create_services(settings: Settings) -> Services:
@@ -27,6 +37,8 @@ def create_services(settings: Settings) -> Services:
         documents=FakeDocuments()
         if settings.fake_java
         else JavaDocumentSearch(settings.java_base_url, settings.internal_token.get_secret_value()),
+        tools=FakeToolBox() if settings.fake_ai else McpToolBox(settings.mcp_servers),
+        web=create_web(settings),
     )
 
 
@@ -37,7 +49,8 @@ def create_app() -> FastAPI:
     app = FastAPI(title="NeuronixAI ai-service", version="0.1.0")
     app.add_middleware(CorrelationIdMiddleware)
     register_error_handlers(app)
-    secrets = [settings.internal_token, settings.openai_api_key]
+    secrets = [settings.internal_token, settings.openai_api_key, settings.tavily_api_key]
+    secrets += [server.token for server in settings.mcp_servers]
     app.state.runner = TurnRunner(
         build_graph(),
         create_services(settings),

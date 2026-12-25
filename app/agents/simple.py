@@ -11,11 +11,6 @@ async def general(state: TurnState, runtime: Runtime[Services]) -> TurnState:
     return {}
 
 
-async def planning(state: TurnState, runtime: Runtime[Services]) -> TurnState:
-    await stream_answer(runtime.context, "planning", conversation(state, prompts.PLANNING))
-    return {}
-
-
 async def coding(state: TurnState, runtime: Runtime[Services]) -> TurnState:
     await stream_answer(runtime.context, "coding", conversation(state, prompts.CODING))
     return {}

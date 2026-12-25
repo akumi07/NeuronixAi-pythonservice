@@ -105,6 +105,12 @@ class CitationsEvent(ApiModel):
     citations: list[Citation]
 
 
+class SourcesEvent(ApiModel):
+    """Which web pages the answer refers to. Sent to the user as part of "done"."""
+
+    sources: list[WebSource]
+
+
 class TokenEvent(ApiModel):
     text: str
 
