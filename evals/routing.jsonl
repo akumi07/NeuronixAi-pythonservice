@@ -1,0 +1,43 @@
+{"message": "Hi, how are you?", "documents": false, "agents": ["general"], "build": false}
+{"message": "Give me a recipe for a McAloo Tikki burger", "documents": false, "agents": ["general"], "build": false}
+{"message": "Write a haiku about rain", "documents": false, "agents": ["general"], "build": false}
+{"message": "Explain photosynthesis to a ten-year-old", "documents": false, "agents": ["general"], "build": false}
+{"message": "What is the capital of Australia?", "documents": false, "agents": ["general"], "build": false}
+{"message": "Help me word a birthday message for my boss", "documents": false, "agents": ["general"], "build": false}
+{"message": "Translate 'good morning' into Japanese", "documents": false, "agents": ["general"], "build": false}
+{"message": "Tell me a joke", "documents": false, "agents": ["general"], "build": false}
+{"message": "What should I cook tonight?", "documents": true, "agents": ["general"], "build": false}
+{"message": "Thanks, that helped!", "documents": false, "agents": ["general"], "build": false}
+{"message": "What does my uploaded PDF say about pricing?", "documents": true, "agents": ["knowledge"], "build": false}
+{"message": "Summarise the attached document", "documents": true, "agents": ["knowledge"], "build": false}
+{"message": "According to the handbook, how many vacation days do I get?", "documents": true, "agents": ["knowledge"], "build": false}
+{"message": "Which clause covers termination?", "documents": true, "agents": ["knowledge"], "build": false}
+{"message": "List the key dates in these files", "documents": true, "agents": ["knowledge"], "build": false}
+{"message": "Who signed the contract?", "documents": true, "agents": ["knowledge"], "build": false}
+{"message": "Does the report mention churn?", "documents": true, "agents": ["knowledge"], "build": false}
+{"message": "Find the page about data retention in my documents", "documents": true, "agents": ["knowledge"], "build": false}
+{"message": "Plan my week around three workouts", "documents": false, "agents": ["planning"], "build": false}
+{"message": "Create a roadmap for launching a podcast", "documents": false, "agents": ["planning"], "build": false}
+{"message": "Break the goal of learning Spanish down into steps", "documents": false, "agents": ["planning"], "build": false}
+{"message": "I need a schedule for moving house next month", "documents": false, "agents": ["planning"], "build": false}
+{"message": "Make a step-by-step plan for a product launch", "documents": false, "agents": ["planning"], "build": false}
+{"message": "What milestones should a 3-month thesis have?", "documents": false, "agents": ["planning"], "build": false}
+{"message": "Help me organise a 20-person team offsite from start to finish", "documents": false, "agents": ["planning"], "build": false}
+{"message": "Write a Python function that reverses a linked list", "documents": false, "agents": ["coding"], "build": false}
+{"message": "Why do I get a NullPointerException here?", "documents": false, "agents": ["coding"], "build": false}
+{"message": "Give me a SQL query for the top 10 customers", "documents": false, "agents": ["coding"], "build": false}
+{"message": "Create a React component for a date picker", "documents": false, "agents": ["coding"], "build": false}
+{"message": "What does this regex do: ^[a-z]+$", "documents": false, "agents": ["coding"], "build": false}
+{"message": "Refactor this Java class to use records", "documents": false, "agents": ["coding"], "build": false}
+{"message": "Write unit tests for my parser", "documents": false, "agents": ["coding"], "build": false}
+{"message": "Set up a Dockerfile for a FastAPI app", "documents": false, "agents": ["coding"], "build": false}
+{"message": "What are the latest developments in quantum computing?", "documents": false, "agents": ["research"], "build": false}
+{"message": "Search the web for reviews of the newest Pixel phone", "documents": false, "agents": ["research"], "build": false}
+{"message": "What's today's news about electric cars?", "documents": false, "agents": ["research"], "build": false}
+{"message": "Find sources on the effects of remote work", "documents": false, "agents": ["research"], "build": false}
+{"message": "Who is currently leading the Premier League?", "documents": false, "agents": ["research"], "build": false}
+{"message": "Research the current market size of e-bikes in India", "documents": false, "agents": ["research"], "build": false}
+{"message": "Compare current prices of cloud GPU providers", "documents": false, "agents": ["research"], "build": false}
+{"message": "Here's my requirements PDF, build it", "documents": true, "agents": ["knowledge", "coding"], "build": true}
+{"message": "Implement the app described in the attached document", "documents": true, "agents": ["knowledge", "coding"], "build": true}
+{"message": "Develop the software from my PDF", "documents": true, "agents": ["knowledge", "coding"], "build": true}

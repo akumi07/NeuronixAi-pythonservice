@@ -1,0 +1,134 @@
+"""The only place that talks to a language model.
+
+Agents ask for a role ("router", "coding", ...). Which model that is comes from the settings.
+"""
+
+from collections.abc import AsyncIterator, Sequence
+from contextvars import ContextVar
+from dataclasses import dataclass
+from functools import cache
+from typing import Literal, Protocol, TypeVar
+
+from langchain_core.messages import AIMessage, AnyMessage
+from langchain_core.tools import BaseTool
+from langchain_openai import ChatOpenAI
+from openai import AsyncOpenAI, OpenAIError
+from pydantic import BaseModel
+
+from app.config import Settings
+
+Role = Literal["router", "general", "knowledge", "planning", "coding", "research"]
+T = TypeVar("T", bound=BaseModel)
+
+CUT_OFF_NOTE = "\n\n*The answer reached the length limit. Ask me to go on if you need the rest.*"
+MODERATION_TIMEOUT_SECONDS = 5
+# Milder categories are left to the model, which handles them well. Blocking them hurts normal users.
+BLOCKED_CATEGORIES = (
+    "sexual_minors",
+    "self_harm_instructions",
+    "illicit_violent",
+    "hate_threatening",
+    "harassment_threatening",
+)
+
+
+class AiUnavailable(Exception):
+    """The model provider failed or is not set up."""
+
+
+@dataclass
+class Usage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+# Every model call of the current request adds to this object.
+usage_var: ContextVar[Usage] = ContextVar("usage")
+
+
+def _count(message: AIMessage) -> None:
+    usage = usage_var.get(None)
+    if usage and message.usage_metadata:
+        usage.input_tokens += message.usage_metadata["input_tokens"]
+        usage.output_tokens += message.usage_metadata["output_tokens"]
+
+
+class Models(Protocol):
+    def stream(self, role: Role, messages: Sequence[AnyMessage]) -> AsyncIterator[str]:
+        """The answer, piece by piece."""
+
+    async def parse(self, role: Role, messages: Sequence[AnyMessage], schema: type[T]) -> T:
+        """An answer that fits the schema."""
+
+    async def call_tools(
+        self, role: Role, messages: Sequence[AnyMessage], tools: Sequence[BaseTool]
+    ) -> AIMessage:
+        """Lets the model choose tools. The tools are not run here."""
+
+    async def is_harmful(self, text: str) -> bool: ...
+
+
+class OpenAiModels:
+    def __init__(self, settings: Settings):
+        self._settings = settings
+        self._chat = cache(self._create)  # one client per role
+
+    def _key(self) -> str:
+        if self._settings.openai_api_key is None:
+            raise AiUnavailable("OPENAI_API_KEY is not set")
+        return self._settings.openai_api_key.get_secret_value()
+
+    def _create(self, role: Role) -> ChatOpenAI:
+        s = self._settings
+        return ChatOpenAI(
+            model=getattr(s, f"{role}_model"),
+            api_key=self._key(),
+            timeout=s.router_timeout_seconds if role == "router" else s.model_timeout_seconds,
+            max_retries=2,
+            max_completion_tokens=s.coding_max_output_tokens if role == "coding" else s.max_output_tokens,
+            stream_usage=True,
+        )
+
+    async def stream(self, role: Role, messages: Sequence[AnyMessage]) -> AsyncIterator[str]:
+        try:
+            async for chunk in self._chat(role).astream(messages):
+                _count(chunk)
+                if chunk.text:
+                    yield str(chunk.text)
+                if chunk.response_metadata.get("finish_reason") == "length":
+                    yield CUT_OFF_NOTE
+        except OpenAIError as error:
+            raise AiUnavailable(type(error).__name__) from error
+
+    async def parse(self, role: Role, messages: Sequence[AnyMessage], schema: type[T]) -> T:
+        model = self._chat(role).with_structured_output(schema, include_raw=True)
+        try:
+            result = await model.ainvoke(messages)
+        except OpenAIError as error:
+            raise AiUnavailable(type(error).__name__) from error
+        _count(result["raw"])
+        if result["parsed"] is None:
+            raise AiUnavailable("The model's answer did not fit the schema")
+        return result["parsed"]
+
+    async def call_tools(
+        self, role: Role, messages: Sequence[AnyMessage], tools: Sequence[BaseTool]
+    ) -> AIMessage:
+        try:
+            answer = await self._chat(role).bind_tools(tools).ainvoke(messages)
+        except OpenAIError as error:
+            raise AiUnavailable(type(error).__name__) from error
+        _count(answer)
+        return answer
+
+    async def is_harmful(self, text: str) -> bool:
+        """OpenAI's moderation check. It is free of charge."""
+        try:
+            async with AsyncOpenAI(
+                api_key=self._key(), timeout=MODERATION_TIMEOUT_SECONDS, max_retries=1
+            ) as client:
+                result = await client.moderations.create(model="omni-moderation-latest", input=text)
+        except OpenAIError as error:
+            raise AiUnavailable(type(error).__name__) from error
+        categories = result.results[0].categories
+        return any(getattr(categories, name, False) for name in BLOCKED_CATEGORIES)

@@ -1,0 +1,115 @@
+"""Runs one chat turn and turns what happens into events."""
+
+import asyncio
+import logging
+import time
+from collections.abc import AsyncIterator, Iterable
+
+from app.contracts import (
+    AgentName,
+    ApiModel,
+    ChatTurnRequest,
+    ChatTurnResponse,
+    ErrorEvent,
+    RouteEvent,
+    TokenEvent,
+    TokenUsage,
+)
+from app.guardrails import OutputGuard
+from app.llm import AiUnavailable, Usage, usage_var
+from app.state import Services, TurnState
+
+log = logging.getLogger("app.turns")
+
+KEEP_ALIVE_SECONDS = 15
+
+
+class TurnRunner:
+    def __init__(self, graph, services: Services, timeout: float, own_secrets: Iterable[str] = ()):
+        self._graph = graph
+        self._services = services
+        self._timeout = timeout
+        self._own_secrets = list(own_secrets)
+
+    async def run(self, request: ChatTurnRequest) -> AsyncIterator[ApiModel | None]:
+        """Yields events. The last one is a ChatTurnResponse or an ErrorEvent. None means "still working"."""
+        started = time.perf_counter()
+        usage = Usage()
+        usage_var.set(usage)
+        guard = OutputGuard(self._own_secrets)
+        answer: list[str] = []
+        agent, reason = request.selected_agent or AgentName.GENERAL, ""
+        outcome = "stopped"
+        events: asyncio.Queue[ApiModel | None] = asyncio.Queue()
+        work = asyncio.create_task(self._work(request, events))
+        try:
+            finished = False
+            while not finished:
+                try:
+                    event = await asyncio.wait_for(events.get(), KEEP_ALIVE_SECONDS)
+                except TimeoutError:
+                    yield None
+                    continue
+                finished = event is None
+                if finished or isinstance(event, TokenEvent):
+                    text = guard.flush() if finished else guard.feed(event.text)
+                    if text:
+                        answer.append(text)
+                        yield TokenEvent(text=text)
+                    continue
+                if isinstance(event, RouteEvent):
+                    agent, reason = event.agent, event.route_reason
+                yield event
+            error = await self._outcome(work)
+            outcome = error.error if error else "completed"
+            yield error or ChatTurnResponse(
+                answer="".join(answer),
+                agent=agent,
+                route_reason=reason,
+                thread_id=str(request.conversation_id),
+                status="completed",
+                usage=TokenUsage(input_tokens=usage.input_tokens, output_tokens=usage.output_tokens),
+            )
+        finally:
+            # Also runs when Java closes the connection. Then nobody needs the rest of the answer.
+            work.cancel()
+            log.info(
+                "Turn %s",
+                outcome,
+                extra={
+                    "agent": agent.value,
+                    "outcome": outcome,
+                    "inputTokens": usage.input_tokens,
+                    "outputTokens": usage.output_tokens,
+                    "turnMs": round((time.perf_counter() - started) * 1000),
+                },
+            )
+
+    async def _work(self, request: ChatTurnRequest, events: asyncio.Queue) -> None:
+        state: TurnState = {
+            "user_id": request.user_id,
+            "message": request.message,
+            "selected_agent": request.selected_agent.value if request.selected_agent else None,
+            "document_ids": request.document_ids,
+            "history": [m.model_dump() for m in request.history],
+        }
+        try:
+            async with asyncio.timeout(self._timeout):
+                async for event in self._graph.astream(state, stream_mode="custom", context=self._services):
+                    events.put_nowait(event)
+        finally:
+            events.put_nowait(None)
+
+    @staticmethod
+    async def _outcome(work: asyncio.Task) -> ErrorEvent | None:
+        try:
+            await work
+        except AiUnavailable as error:
+            log.warning("The AI provider failed: %s", error)
+            return ErrorEvent(error="AI_UNAVAILABLE", message="The AI service is not available right now")
+        except TimeoutError:
+            return ErrorEvent(error="TURN_TIMEOUT", message="The answer took too long")
+        except Exception:
+            log.exception("Turn failed")
+            return ErrorEvent(error="INTERNAL_SERVER_ERROR", message="Something went wrong")
+        return None

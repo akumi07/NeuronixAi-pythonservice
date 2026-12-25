@@ -1,7 +1,6 @@
 # NeuronixAI AI service
 
-Python 3.12 service (FastAPI + LangGraph) for NeuronixAI. A LangGraph router sends document questions to a
-"knowledge" node and everything else to a "general" node. Answers are placeholders for now (no LLM calls).
+Python 3.12 service (FastAPI + LangGraph) that runs the NeuronixAI agents. Read `README.md` first.
 
 ## Related repos
 - Backend (Java, Spring Boot, owns RAG): https://github.com/akumi07/NeuronixAI, locally `D:\Neuronix\backend`
@@ -19,9 +18,9 @@ uv run ruff format .                      # format
 If `uv` is not on PATH, use `py -3.12 -m uv ...`.
 
 ## Layout
-- `app/main.py` – FastAPI app, `GET /health` -> `{"status": "ok"}`
-- `app/graph.py` – LangGraph graph: router -> knowledge | general
-- `tests/` – tests for `/health` and both graph routes
+- `app/graph.py` – the agent graph; `app/agents/` – one module per kind of agent; `app/prompts.py` – all instructions
+- `app/turns.py` – runs a turn and streams its events; `app/llm.py` – the only code that calls a model
+- `app/fakes.py` – stand-ins for tests and `FAKE_AI=true`; `evals/` – routing evaluation
 
 ## NeuronixAI rules
 - One ticket, one branch, one PR: feature/S1-02-short-name.
