@@ -45,13 +45,26 @@ class ChatTurnRequest(ApiModel):
     selected_agent: AgentName | None = None
     document_ids: list[int] = Field(default_factory=list, max_length=100)
     history: list[HistoryMessage] = Field(default_factory=list, max_length=50)
+    resume: bool = False  # go on with the stopped task of this conversation
 
 
 class Citation(ApiModel):
+    number: int = Field(ge=1)  # the [1] in the answer
     document_id: int
     page: int = Field(ge=1)
     chunk_id: int
     snippet: str
+
+
+class WebSource(ApiModel):
+    number: int = Field(ge=1)  # the [1] in the answer
+    title: str
+    url: str
+
+
+class TokenUsage(ApiModel):
+    input_tokens: int
+    output_tokens: int
 
 
 class ChatTurnResponse(ApiModel):
@@ -59,8 +72,54 @@ class ChatTurnResponse(ApiModel):
     agent: AgentName
     route_reason: str
     citations: list[Citation] = Field(default_factory=list)
+    sources: list[WebSource] = Field(default_factory=list)
+    stages: list[AgentName] = Field(default_factory=list)
     thread_id: str
-    status: Literal["completed", "interrupted", "failed"]
+    status: Literal["completed", "interrupted"]
+    usage: TokenUsage = Field(default_factory=lambda: TokenUsage(input_tokens=0, output_tokens=0))
+
+
+# ---------- Events of POST /internal/v1/chat/stream. The last one is "done" (ChatTurnResponse) or "error". ----------
+
+
+class RouteEvent(ApiModel):
+    agent: AgentName
+    route_reason: str
+
+
+class StageEvent(ApiModel):
+    """One step of a task that several agents work on."""
+
+    agent: AgentName
+    status: Literal["started", "completed"]
+
+
+class ToolEvent(ApiModel):
+    name: str
+    status: Literal["started", "completed", "failed"]
+
+
+class TokenEvent(ApiModel):
+    text: str
+
+
+class ErrorEvent(ApiModel):
+    error: str
+    message: str
+
+
+def event_name(event: ApiModel) -> str:
+    return _EVENT_NAMES[type(event)]
+
+
+_EVENT_NAMES: dict[type[ApiModel], str] = {
+    RouteEvent: "route",
+    StageEvent: "stage",
+    ToolEvent: "tool",
+    TokenEvent: "token",
+    ChatTurnResponse: "done",
+    ErrorEvent: "error",
+}
 
 
 # ---------- Python -> Java: POST /internal/v1/rag/retrieve ----------

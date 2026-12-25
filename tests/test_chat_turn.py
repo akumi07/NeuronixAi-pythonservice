@@ -19,7 +19,7 @@ def test_valid_request_returns_contract_shape(client, auth_headers):
     resp = client.post(URL, json=turn_body(), headers=auth_headers)
     assert resp.status_code == 200
     data = resp.json()
-    assert set(data) == {"answer", "agent", "routeReason", "citations", "threadId", "status"}
+    assert {"answer", "agent", "routeReason", "citations", "threadId", "status"} <= set(data)
     assert data["agent"] == "general"
     assert data["threadId"] == "42"
     assert data["status"] == "completed"

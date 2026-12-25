@@ -9,10 +9,18 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.162.2",
+    "httpx>=0.29.0",
+    "langchain-mcp-adapters>=0.3.2",
+    "langchain-openai>=1.8.11",
     "langgraph>=1.2.20",
+    "langgraph-checkpoint-postgres>=3.3.0",
+    "psycopg[binary,pool]>=3.3.11",
     "pydantic-settings>=2.16.3",
     "uvicorn>=0.54.0",
 ]
+
+[tool.ruff]
+line-length = 110
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
