@@ -17,6 +17,9 @@ Check it with `GET http://localhost:8001/health`.
 2. **Route** (`app/routing.py`): the user's choice wins. Otherwise a small model picks the agent, or keywords if that
    model fails.
 3. **Agent** (`app/agents/`): streams its answer.
+   - *General, Planning, Coding* answer with one model call.
+   - *Knowledge* asks the backend for passages from the attached documents and answers only from them, with sources.
+   - "Build this from my PDF" runs three stages: requirements, plan, code.
 4. **Output guard**: removes keys and our own instructions from the answer before it is sent.
 
 `POST /internal/v1/chat/stream` sends events (`route`, `stage`, `tool`, `token`, then `done` or `error`).

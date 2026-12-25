@@ -8,6 +8,7 @@ from langgraph.config import get_stream_writer
 
 from app import prompts
 from app.contracts import AgentName, ApiModel, HistoryMessage, TokenEvent
+from app.java_client import DocumentSearch
 from app.llm import Models, Role
 
 HISTORY_CHARS = 24_000  # about 6,000 tokens
@@ -25,6 +26,8 @@ class TurnState(TypedDict, total=False):
     route_reason: str
     build: bool
     refusal: str
+    requirements: str
+    plan: str
 
 
 @dataclass(frozen=True)
@@ -32,6 +35,7 @@ class Services:
     """Dependencies of the agents. Tests pass fakes."""
 
     models: Models
+    documents: DocumentSearch
 
 
 def emit(event: ApiModel) -> None:

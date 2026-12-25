@@ -6,7 +6,8 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
 from app import guardrails
-from app.agents import simple
+from app.agents import build, simple
+from app.agents.knowledge import knowledge
 from app.contracts import AgentName, RouteEvent, TokenEvent
 from app.llm import AiUnavailable
 from app.routing import choose_route
@@ -44,9 +45,10 @@ async def route(state: TurnState, runtime: Runtime[Services]) -> TurnState:
         bool(state.get("document_ids")),
         history_of(state),
     )
-    emit(RouteEvent(agent=chosen.agent, route_reason=chosen.reason))
+    agent = AgentName.CODING if chosen.build_from_documents else chosen.agent
+    emit(RouteEvent(agent=agent, route_reason=chosen.reason))
     return {
-        "agent": chosen.agent.value,
+        "agent": agent.value,
         "route_reason": chosen.reason,
         "build": chosen.build_from_documents,
     }
@@ -61,7 +63,7 @@ AGENTS = {
     "general": simple.general,
     "planning": simple.planning,
     "coding": simple.coding,
-    "knowledge": not_connected,
+    "knowledge": knowledge,
     "research": not_connected,
 }
 
@@ -79,5 +81,14 @@ def build_graph():
     for name, agent in AGENTS.items():
         graph.add_node(name, agent)
         graph.add_edge(name, END)
-    graph.add_conditional_edges("route", lambda s: s["agent"], AGENT_NAMES)
+    graph.add_conditional_edges(
+        "route", lambda s: "requirements" if s["build"] else s["agent"], [*AGENT_NAMES, "requirements"]
+    )
+    # From a requirements document to code.
+    graph.add_node("requirements", build.requirements)
+    graph.add_node("plan", build.plan)
+    graph.add_node("code", build.code)
+    graph.add_conditional_edges("requirements", lambda s: "plan" if s["requirements"] else END, ["plan", END])
+    graph.add_edge("plan", "code")
+    graph.add_edge("code", END)
     return graph.compile()

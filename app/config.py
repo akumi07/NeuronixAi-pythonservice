@@ -29,6 +29,7 @@ class Settings(BaseSettings):
 
     turn_timeout_seconds: float = 240.0  # Java waits a little longer than this
     java_base_url: str = "http://localhost:8080"
+    fake_java: bool = False  # canned passages instead of the user's documents
     log_level: str = "INFO"
 
     @field_validator("openai_api_key", mode="before")

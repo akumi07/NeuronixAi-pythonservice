@@ -7,7 +7,26 @@ from langchain_core.messages import AIMessage, AnyMessage
 from langchain_core.tools import BaseTool
 from pydantic import BaseModel
 
+from app.contracts import RetrievedChunk
 from app.llm import AiUnavailable, Role, T, usage_var
+
+
+class FakeDocuments:
+    """Finds the same passages for every question, unless a test sets others."""
+
+    def __init__(self) -> None:
+        self.chunks = [
+            RetrievedChunk(
+                chunk_id=1, document_id=1, page=1, text="Employees get 25 vacation days.", score=0.8
+            )
+        ]
+        self.queries: list[str] = []
+
+    async def search(
+        self, user_id: int, document_ids: list[int], query: str, top_k: int
+    ) -> list[RetrievedChunk]:
+        self.queries.append(query)
+        return self.chunks[:top_k]
 
 
 class FakeModels:

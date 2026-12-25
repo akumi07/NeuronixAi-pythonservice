@@ -99,6 +99,12 @@ class ToolEvent(ApiModel):
     status: Literal["started", "completed", "failed"]
 
 
+class CitationsEvent(ApiModel):
+    """Which passages the text so far refers to. Sent to the user as part of "done"."""
+
+    citations: list[Citation]
+
+
 class TokenEvent(ApiModel):
     text: str
 

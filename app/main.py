@@ -7,8 +7,9 @@ from fastapi import FastAPI
 from app.api.chat import router as chat_router
 from app.config import Settings, get_settings
 from app.errors import register_error_handlers
-from app.fakes import FakeModels
+from app.fakes import FakeDocuments, FakeModels
 from app.graph import build_graph
+from app.java_client import JavaDocumentSearch
 from app.llm import OpenAiModels
 from app.logging_setup import setup_logging
 from app.middleware import CorrelationIdMiddleware
@@ -19,10 +20,14 @@ log = logging.getLogger("app.main")
 
 
 def create_services(settings: Settings) -> Services:
-    if settings.fake_ai:
-        log.warning("FAKE_AI is on: answers are canned")
-        return Services(models=FakeModels())
-    return Services(models=OpenAiModels(settings))
+    if settings.fake_ai or settings.fake_java:
+        log.warning("Test mode: FAKE_AI=%s, FAKE_JAVA=%s", settings.fake_ai, settings.fake_java)
+    return Services(
+        models=FakeModels() if settings.fake_ai else OpenAiModels(settings),
+        documents=FakeDocuments()
+        if settings.fake_java
+        else JavaDocumentSearch(settings.java_base_url, settings.internal_token.get_secret_value()),
+    )
 
 
 def create_app() -> FastAPI:

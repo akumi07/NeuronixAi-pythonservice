@@ -15,6 +15,7 @@ def client(monkeypatch):
     # Set env BEFORE the app is built, and clear the cached settings.
     monkeypatch.setenv("INTERNAL_TOKEN", TEST_TOKEN)
     monkeypatch.setenv("FAKE_AI", "true")
+    monkeypatch.setenv("FAKE_JAVA", "true")
     from app.config import get_settings
 
     get_settings.cache_clear()

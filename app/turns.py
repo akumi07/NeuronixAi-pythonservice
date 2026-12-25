@@ -10,12 +10,16 @@ from app.contracts import (
     ApiModel,
     ChatTurnRequest,
     ChatTurnResponse,
+    Citation,
+    CitationsEvent,
     ErrorEvent,
     RouteEvent,
+    StageEvent,
     TokenEvent,
     TokenUsage,
 )
 from app.guardrails import OutputGuard
+from app.java_client import DocumentsUnavailable
 from app.llm import AiUnavailable, Usage, usage_var
 from app.state import Services, TurnState
 
@@ -38,6 +42,8 @@ class TurnRunner:
         usage_var.set(usage)
         guard = OutputGuard(self._own_secrets)
         answer: list[str] = []
+        citations: list[Citation] = []
+        stages: list[AgentName] = []
         agent, reason = request.selected_agent or AgentName.GENERAL, ""
         outcome = "stopped"
         events: asyncio.Queue[ApiModel | None] = asyncio.Queue()
@@ -57,8 +63,13 @@ class TurnRunner:
                         answer.append(text)
                         yield TokenEvent(text=text)
                     continue
+                if isinstance(event, CitationsEvent):
+                    citations += event.citations
+                    continue
                 if isinstance(event, RouteEvent):
                     agent, reason = event.agent, event.route_reason
+                elif isinstance(event, StageEvent) and event.status == "completed":
+                    stages.append(event.agent)
                 yield event
             error = await self._outcome(work)
             outcome = error.error if error else "completed"
@@ -66,6 +77,8 @@ class TurnRunner:
                 answer="".join(answer),
                 agent=agent,
                 route_reason=reason,
+                citations=citations,
+                stages=stages,
                 thread_id=str(request.conversation_id),
                 status="completed",
                 usage=TokenUsage(input_tokens=usage.input_tokens, output_tokens=usage.output_tokens),
@@ -107,6 +120,11 @@ class TurnRunner:
         except AiUnavailable as error:
             log.warning("The AI provider failed: %s", error)
             return ErrorEvent(error="AI_UNAVAILABLE", message="The AI service is not available right now")
+        except DocumentsUnavailable as error:
+            log.warning("Document search failed: %s", error)
+            return ErrorEvent(
+                error="DOCUMENTS_UNAVAILABLE", message="Your documents can't be searched right now"
+            )
         except TimeoutError:
             return ErrorEvent(error="TURN_TIMEOUT", message="The answer took too long")
         except Exception:
