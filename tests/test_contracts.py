@@ -109,8 +109,11 @@ def test_response_serialises_to_contract_shape():
         "agent": "planning",
         "routeReason": "user selected",
         "citations": [],
+        "sources": [],
+        "stages": [],
         "threadId": "42",
         "status": "completed",
+        "usage": {"inputTokens": 0, "outputTokens": 0},
     }
 
 
@@ -147,11 +150,7 @@ def test_retrieve_needs_at_least_one_document():
 
 def test_retrieve_response_parses_java_json():
     resp = RetrieveResponse.model_validate(
-        {
-            "chunks": [
-                {"chunkId": 9, "documentId": 1, "page": 3, "text": "Price is 10", "score": 0.82}
-            ]
-        }
+        {"chunks": [{"chunkId": 9, "documentId": 1, "page": 3, "text": "Price is 10", "score": 0.82}]}
     )
     assert resp.chunks[0].page == 3
     assert resp.chunks[0].score == pytest.approx(0.82)

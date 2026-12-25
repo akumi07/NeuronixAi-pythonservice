@@ -1,59 +1,92 @@
-"""Minimal LangGraph graph: a router picks the "knowledge" or "general" node.
+"""The agent graph: check the message, choose an agent, let it answer."""
 
-Placeholder answers only, no LLM calls. The knowledge path will later call the
-Java RAG API; this service never rebuilds RAG itself.
-"""
+import logging
 
-from typing import Literal, TypedDict
-
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.runtime import Runtime
 
-KNOWLEDGE_KEYWORDS = ("document", "documents", "pdf", "file", "upload", "knowledge")
+from app import guardrails
+from app.agents import build, simple
+from app.agents.knowledge import knowledge
+from app.agents.planning import planning
+from app.agents.research import research
+from app.contracts import AgentName, RouteEvent, TokenEvent
+from app.llm import AiUnavailable
+from app.routing import choose_route
+from app.state import AGENT_NAMES, Services, TurnState, emit, history_of
 
-Route = Literal["knowledge", "general"]
-
-
-class GraphState(TypedDict, total=False):
-    question: str
-    route: Route
-    answer: str
-
-
-def router(state: GraphState) -> GraphState:
-    words = state["question"].lower().split()
-    is_knowledge = any(word.strip("?.,!") in KNOWLEDGE_KEYWORDS for word in words)
-    return {"route": "knowledge" if is_knowledge else "general"}
+log = logging.getLogger("app.graph")
 
 
-def knowledge(state: GraphState) -> GraphState:
-    return {
-        "answer": "[knowledge] placeholder: this will be answered by the Java RAG API."
-    }
+async def guard(state: TurnState, runtime: Runtime[Services]) -> TurnState:
+    message = state["message"]
+    if guardrails.asks_for_instructions(message):
+        return {"refusal": guardrails.REFUSED_INSTRUCTIONS}
+    try:
+        if await runtime.context.models.is_harmful(message):
+            return {"refusal": guardrails.REFUSED_HARMFUL}
+    except AiUnavailable as error:
+        # The models refuse harmful requests themselves, so chat goes on without this extra check.
+        log.warning("Moderation is not available: %s", error)
+    return {}
 
 
-def general(state: GraphState) -> GraphState:
-    return {
-        "answer": "[general] placeholder: this will be answered by the general assistant."
-    }
+async def refuse(state: TurnState) -> TurnState:
+    log.info("Message refused")
+    emit(RouteEvent(agent=AgentName.GENERAL, route_reason="This request can't be answered."))
+    emit(TokenEvent(text=state["refusal"]))
+    return {}
 
 
-def choose_route(state: GraphState) -> Route:
-    return state["route"]
-
-
-def build_graph():
-    graph = StateGraph(GraphState)
-    graph.add_node("router", router)
-    graph.add_node("knowledge", knowledge)
-    graph.add_node("general", general)
-    graph.add_edge(START, "router")
-    graph.add_conditional_edges(
-        "router", choose_route, {"knowledge": "knowledge", "general": "general"}
+async def route(state: TurnState, runtime: Runtime[Services]) -> TurnState:
+    selected = state.get("selected_agent")
+    chosen = await choose_route(
+        runtime.context.models,
+        state["message"],
+        AgentName(selected) if selected else None,
+        bool(state.get("document_ids")),
+        history_of(state),
     )
-    graph.add_edge("knowledge", END)
-    graph.add_edge("general", END)
-    return graph.compile()
+    agent = AgentName.CODING if chosen.build_from_documents else chosen.agent
+    emit(RouteEvent(agent=agent, route_reason=chosen.reason))
+    return {
+        "agent": agent.value,
+        "route_reason": chosen.reason,
+        "build": chosen.build_from_documents,
+    }
 
 
-def run(question: str) -> GraphState:
-    return build_graph().invoke({"question": question})
+AGENTS = {
+    "general": simple.general,
+    "planning": planning,
+    "coding": simple.coding,
+    "knowledge": knowledge,
+    "research": research,
+}
+
+
+def build_graph(checkpoints: BaseCheckpointSaver | None = None):
+    graph = StateGraph(TurnState, context_schema=Services)
+    graph.add_node("guard", guard)
+    graph.add_node("refuse", refuse)
+    graph.add_node("route", route)
+    graph.add_edge(START, "guard")
+    graph.add_conditional_edges(
+        "guard", lambda s: "refuse" if s.get("refusal") else "route", ["refuse", "route"]
+    )
+    graph.add_edge("refuse", END)
+    for name, agent in AGENTS.items():
+        graph.add_node(name, agent)
+        graph.add_edge(name, END)
+    graph.add_conditional_edges(
+        "route", lambda s: "requirements" if s["build"] else s["agent"], [*AGENT_NAMES, "requirements"]
+    )
+    # From a requirements document to code.
+    graph.add_node("requirements", build.requirements)
+    graph.add_node("plan", build.plan)
+    graph.add_node("code", build.code)
+    graph.add_conditional_edges("requirements", lambda s: "plan" if s["requirements"] else END, ["plan", END])
+    graph.add_edge("plan", "code")
+    graph.add_edge("code", END)
+    return graph.compile(checkpointer=checkpoints)

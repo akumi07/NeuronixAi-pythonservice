@@ -39,8 +39,7 @@ def register_error_handlers(app: FastAPI) -> None:
     async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
         # FastAPI's default is 422; our contract says 400 with fieldErrors, like Java.
         field_errors = {
-            ".".join(str(p) for p in err["loc"] if p != "body"): err["msg"]
-            for err in exc.errors()
+            ".".join(str(p) for p in err["loc"] if p != "body"): err["msg"] for err in exc.errors()
         }
         return _error(request, 400, "Request has invalid fields", field_errors)
 
