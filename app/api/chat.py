@@ -45,6 +45,12 @@ async def chat_turn(request: ChatTurnRequest, runner: Runner) -> ChatTurnRespons
     return result
 
 
+@router.delete("/threads/{conversation_id}", status_code=204)
+async def forget_thread(conversation_id: int, runner: Runner) -> None:
+    """Deletes what is remembered about a conversation. Java calls this when the user deletes it."""
+    await runner.forget(conversation_id)
+
+
 async def _as_sse(events: AsyncIterator[ApiModel | None]) -> AsyncIterator[str]:
     async for event in events:
         if event is None:

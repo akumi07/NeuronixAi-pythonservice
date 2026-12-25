@@ -8,7 +8,7 @@ You need [uv](https://docs.astral.sh/uv/). Copy `.env.example` to `.env` and set
 the backend (at least 32 characters). Set `OPENAI_API_KEY`, or `FAKE_AI=true` to try the app without paying for AI.
 ```
 uv sync
-uv run uvicorn app.main:app --port 8001
+uv run python -m app
 ```
 Check it with `GET http://localhost:8001/health`.
 
@@ -25,8 +25,15 @@ Check it with `GET http://localhost:8001/health`.
 4. **Output guard**: removes keys and our own instructions from the answer before it is sent.
 
 `POST /internal/v1/chat/stream` sends events (`route`, `stage`, `tool`, `token`, then `done` or `error`).
-`POST /internal/v1/chat/turn` returns the same turn as one JSON answer. Both are described in the backend repo in
+`POST /internal/v1/chat/turn` returns the same turn as one JSON answer.
+`DELETE /internal/v1/chat/threads/{conversationId}` forgets an unfinished task. All are described in the backend repo in
 `docs/contracts/ai-service.yaml`; change that file and `app/contracts.py` together.
+
+## Pause and continue
+The three-stage task saves its progress after each stage. If it stops (the user stops it, OpenAI fails, time runs out or
+a service restarts), a request with `resume: true` goes on with the next stage. Progress is deleted when a task is
+finished. Set `CHECKPOINT_DB_URL` to keep it in PostgreSQL; otherwise it is kept in memory. Tasks that are never
+continued stay until the next message in that chat or until the chat is deleted.
 
 ## Test
 ```
@@ -35,7 +42,7 @@ uv run ruff check .
 uv run python -m evals.routing            # how often keywords pick the right agent
 uv run python -m evals.routing --model    # the same for the real model; needs OPENAI_API_KEY
 ```
-Tests never call OpenAI or other services.
+Tests never call OpenAI or other services. The PostgreSQL test needs `TEST_DB_URL`; without it, it is skipped.
 
 ## Rules
 - Add dependencies only with `uv add` (dev: `uv add --dev`); commit `pyproject.toml` and `uv.lock` together.

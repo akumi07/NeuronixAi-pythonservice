@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     mcp_servers: list[McpServer] = []  # tools of the planning agent
 
     turn_timeout_seconds: float = 240.0  # Java waits a little longer than this
+    checkpoint_db_url: SecretStr | None = None  # PostgreSQL; without it, unfinished tasks are kept in memory
     java_base_url: str = "http://localhost:8080"
     fake_java: bool = False  # canned passages instead of the user's documents
     log_level: str = "INFO"

@@ -10,7 +10,7 @@ Python 3.12 service (FastAPI + LangGraph) that runs the NeuronixAI agents. Read 
 ## Commands
 ```
 uv sync                                   # install deps into .venv
-uv run uvicorn app.main:app --port 8001   # run (GET /health)
+uv run python -m app                      # run (GET /health)
 uv run pytest -q                          # tests
 uv run ruff check .                       # lint
 uv run ruff format .                      # format

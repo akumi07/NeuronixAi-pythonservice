@@ -2,6 +2,7 @@
 
 import logging
 
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
@@ -65,7 +66,7 @@ AGENTS = {
 }
 
 
-def build_graph():
+def build_graph(checkpoints: BaseCheckpointSaver | None = None):
     graph = StateGraph(TurnState, context_schema=Services)
     graph.add_node("guard", guard)
     graph.add_node("refuse", refuse)
@@ -88,4 +89,4 @@ def build_graph():
     graph.add_conditional_edges("requirements", lambda s: "plan" if s["requirements"] else END, ["plan", END])
     graph.add_edge("plan", "code")
     graph.add_edge("code", END)
-    return graph.compile()
+    return graph.compile(checkpointer=checkpoints)

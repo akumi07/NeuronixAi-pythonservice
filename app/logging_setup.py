@@ -45,5 +45,5 @@ def setup_logging(level: str = "INFO") -> None:
     root.handlers = [handler]
     root.setLevel(level.upper())
     # These log every request to OpenAI and others, including addresses.
-    for name in ("httpx", "httpcore", "openai", "mcp"):
+    for name in ("httpx", "httpx2", "httpcore", "openai", "mcp"):
         logging.getLogger(name).setLevel(logging.WARNING)
