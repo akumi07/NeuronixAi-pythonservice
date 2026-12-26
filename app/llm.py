@@ -66,6 +66,7 @@ class OpenAiModels:
     def __init__(self, settings: Settings):
         self._settings = settings
         self._chat = cache(self._create)  # one client per role
+        self._moderation = cache(self._create_moderation)  # kept, so its connection is used again
         self._cost = CostEstimate(settings.model_prices)
 
     def _count(self, role: Role, message: AIMessage) -> None:
@@ -97,6 +98,9 @@ class OpenAiModels:
             max_completion_tokens=s.coding_max_output_tokens if role == "coding" else s.max_output_tokens,
             stream_usage=True,
         )
+
+    def _create_moderation(self) -> AsyncOpenAI:
+        return AsyncOpenAI(api_key=self._key(), timeout=MODERATION_TIMEOUT_SECONDS, max_retries=1)
 
     async def stream(self, role: Role, messages: Sequence[AnyMessage]) -> AsyncIterator[str]:
         try:
@@ -133,10 +137,7 @@ class OpenAiModels:
     async def is_harmful(self, text: str) -> bool:
         """OpenAI's moderation check. It is free of charge."""
         try:
-            async with AsyncOpenAI(
-                api_key=self._key(), timeout=MODERATION_TIMEOUT_SECONDS, max_retries=1
-            ) as client:
-                result = await client.moderations.create(model="omni-moderation-latest", input=text)
+            result = await self._moderation().moderations.create(model="omni-moderation-latest", input=text)
         except OpenAIError as error:
             raise self._failed("moderation", error) from error
         categories = result.results[0].categories
