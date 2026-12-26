@@ -16,6 +16,7 @@ from openai import AsyncOpenAI, OpenAIError
 from pydantic import BaseModel
 
 from app.config import Settings
+from app.metrics import MODEL_ERRORS, CostEstimate
 
 Role = Literal["router", "general", "knowledge", "planning", "coding", "research"]
 T = TypeVar("T", bound=BaseModel)
@@ -46,13 +47,6 @@ class Usage:
 usage_var: ContextVar[Usage] = ContextVar("usage")
 
 
-def _count(message: AIMessage) -> None:
-    usage = usage_var.get(None)
-    if usage and message.usage_metadata:
-        usage.input_tokens += message.usage_metadata["input_tokens"]
-        usage.output_tokens += message.usage_metadata["output_tokens"]
-
-
 class Models(Protocol):
     def stream(self, role: Role, messages: Sequence[AnyMessage]) -> AsyncIterator[str]:
         """The answer, piece by piece."""
@@ -72,6 +66,21 @@ class OpenAiModels:
     def __init__(self, settings: Settings):
         self._settings = settings
         self._chat = cache(self._create)  # one client per role
+        self._cost = CostEstimate(settings.model_prices)
+
+    def _count(self, role: Role, message: AIMessage) -> None:
+        if not message.usage_metadata:
+            return
+        tokens = message.usage_metadata["input_tokens"], message.usage_metadata["output_tokens"]
+        self._cost.add(role, getattr(self._settings, f"{role}_model"), *tokens)
+        if usage := usage_var.get(None):
+            usage.input_tokens += tokens[0]
+            usage.output_tokens += tokens[1]
+
+    @staticmethod
+    def _failed(role: str, error: OpenAIError) -> AiUnavailable:
+        MODEL_ERRORS.labels(role, type(error).__name__).inc()
+        return AiUnavailable(type(error).__name__)
 
     def _key(self) -> str:
         if self._settings.openai_api_key is None:
@@ -92,21 +101,21 @@ class OpenAiModels:
     async def stream(self, role: Role, messages: Sequence[AnyMessage]) -> AsyncIterator[str]:
         try:
             async for chunk in self._chat(role).astream(messages):
-                _count(chunk)
+                self._count(role, chunk)
                 if chunk.text:
                     yield str(chunk.text)
                 if chunk.response_metadata.get("finish_reason") == "length":
                     yield CUT_OFF_NOTE
         except OpenAIError as error:
-            raise AiUnavailable(type(error).__name__) from error
+            raise self._failed(role, error) from error
 
     async def parse(self, role: Role, messages: Sequence[AnyMessage], schema: type[T]) -> T:
         model = self._chat(role).with_structured_output(schema, include_raw=True)
         try:
             result = await model.ainvoke(messages)
         except OpenAIError as error:
-            raise AiUnavailable(type(error).__name__) from error
-        _count(result["raw"])
+            raise self._failed(role, error) from error
+        self._count(role, result["raw"])
         if result["parsed"] is None:
             raise AiUnavailable("The model's answer did not fit the schema")
         return result["parsed"]
@@ -117,8 +126,8 @@ class OpenAiModels:
         try:
             answer = await self._chat(role).bind_tools(tools).ainvoke(messages)
         except OpenAIError as error:
-            raise AiUnavailable(type(error).__name__) from error
-        _count(answer)
+            raise self._failed(role, error) from error
+        self._count(role, answer)
         return answer
 
     async def is_harmful(self, text: str) -> bool:
@@ -129,6 +138,6 @@ class OpenAiModels:
             ) as client:
                 result = await client.moderations.create(model="omni-moderation-latest", input=text)
         except OpenAIError as error:
-            raise AiUnavailable(type(error).__name__) from error
+            raise self._failed("moderation", error) from error
         categories = result.results[0].categories
         return any(getattr(categories, name, False) for name in BLOCKED_CATEGORIES)

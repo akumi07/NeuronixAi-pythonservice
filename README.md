@@ -10,7 +10,7 @@ the backend (at least 32 characters). Set `OPENAI_API_KEY`, or `FAKE_AI=true` to
 uv sync
 uv run python -m app
 ```
-Check it with `GET http://localhost:8001/health`.
+Check it with `GET http://localhost:8001/health`. `/health/ready` also needs a model: an `OPENAI_API_KEY` or `FAKE_AI=true`.
 
 ## How a chat turn works
 1. **Guard** (`app/guardrails.py`): refuses harmful requests and attempts to read or change the instructions.
@@ -34,6 +34,12 @@ The three-stage task saves its progress after each stage. If it stops (the user 
 a service restarts), a request with `resume: true` goes on with the next stage. Progress is deleted when a task is
 finished. Set `CHECKPOINT_DB_URL` to keep it in PostgreSQL; otherwise it is kept in memory. Tasks that are never
 continued stay until the next message in that chat or until the chat is deleted.
+
+## Metrics
+`GET /metrics` has numbers for Prometheus: routes, time per answer, tokens, estimated cost, model errors, tool calls and
+guardrails (`app/metrics.py`). Set `METRICS_TOKEN`, and let Prometheus send it as a bearer token. While it is blank, the
+address is closed. The cost uses `MODEL_PRICES`; add your model there if it is not `gpt-4o-mini`. The Grafana dashboard
+is in the backend repo in `docker/monitoring`.
 
 ## Test
 ```

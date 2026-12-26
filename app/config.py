@@ -5,10 +5,17 @@ Like Spring's application.properties + @ConfigurationProperties, but typed and v
 
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import BaseModel, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.tools import McpServer
+
+
+class ModelPrice(BaseModel):
+    """US dollars per million tokens."""
+
+    input: float
+    output: float
 
 
 class Settings(BaseSettings):
@@ -40,6 +47,10 @@ class Settings(BaseSettings):
     java_base_url: str = "http://localhost:8080"
     fake_java: bool = False  # canned passages instead of the user's documents
     log_level: str = "INFO"
+
+    metrics_token: SecretStr | None = None  # Prometheus must send it; without it, /metrics is closed
+    # Only for the cost estimate in the metrics. December 2026, see https://openai.com/api/pricing
+    model_prices: dict[str, ModelPrice] = {"gpt-4o-mini": ModelPrice(input=0.15, output=0.60)}
 
 
 @lru_cache
