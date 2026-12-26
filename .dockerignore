@@ -1,0 +1,6 @@
+# Only what the build needs. This also keeps .env out of the image.
+*
+!pyproject.toml
+!uv.lock
+!app
+**/__pycache__

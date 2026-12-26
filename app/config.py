@@ -3,6 +3,7 @@
 Like Spring's application.properties + @ConfigurationProperties, but typed and validated at startup.
 """
 
+import os
 from functools import lru_cache
 
 from pydantic import BaseModel, SecretStr
@@ -20,7 +21,10 @@ class ModelPrice(BaseModel):
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore", env_ignore_empty=True
+        env_file=os.environ.get("ENV_FILE", ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,
     )
 
     internal_token: SecretStr  # shared with Java; the app does not start without it
