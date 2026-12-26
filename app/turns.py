@@ -20,11 +20,13 @@ from app.contracts import (
     StageEvent,
     TokenEvent,
     TokenUsage,
+    ToolEvent,
     WebSource,
 )
 from app.guardrails import OutputGuard
 from app.java_client import DocumentsUnavailable
 from app.llm import AiUnavailable, Usage, usage_var
+from app.metrics import FIRST_TEXT, GUARDRAILS, TOOLS, TURNS
 from app.state import Services, TurnState
 
 log = logging.getLogger("app.turns")
@@ -80,6 +82,8 @@ class TurnRunner:
                 if finished or isinstance(event, TokenEvent):
                     text = guard.flush() if finished else guard.feed(event.text)
                     if text:
+                        if not answer:
+                            FIRST_TEXT.labels(agent.value).observe(time.perf_counter() - started)
                         answer.append(text)
                         yield TokenEvent(text=text)
                     continue
@@ -93,6 +97,8 @@ class TurnRunner:
                     agent, reason = event.agent, event.route_reason
                 elif isinstance(event, StageEvent) and event.status == "completed":
                     stages.append(event.agent)
+                elif isinstance(event, ToolEvent) and event.status != "started":
+                    TOOLS.labels(event.name, event.status).inc()
                 yield event
             error = await self._outcome(work)
             # Finished stages are saved, so the user can continue after them.
@@ -115,6 +121,10 @@ class TurnRunner:
         finally:
             # Also runs when Java closes the connection. Then nobody needs the rest of the answer.
             work.cancel()
+            seconds = time.perf_counter() - started
+            TURNS.labels(agent.value, outcome).observe(seconds)
+            if guard.removed:
+                GUARDRAILS.labels("removed_from_answer").inc()
             log.info(
                 "Turn %s",
                 outcome,
@@ -123,7 +133,7 @@ class TurnRunner:
                     "outcome": outcome,
                     "inputTokens": usage.input_tokens,
                     "outputTokens": usage.output_tokens,
-                    "turnMs": round((time.perf_counter() - started) * 1000),
+                    "turnMs": round(seconds * 1000),
                 },
             )
 

@@ -53,13 +53,20 @@ class OutputGuard:
         )
         self._hold = max(map(len, exact)) + 1
         self._buffer = ""
+        self.removed = False
+
+    def _remove(self, match: re.Match[str]) -> str:
+        self.removed = True
+        return REMOVED
 
     def feed(self, text: str) -> str:
         """Returns what is safe to send now."""
         self._buffer += text
         end = len(self._buffer)
         # A match at the very end may still grow, so it stays in the buffer.
-        self._buffer = self._forbidden.sub(lambda m: m.group() if m.end() == end else REMOVED, self._buffer)
+        self._buffer = self._forbidden.sub(
+            lambda m: m.group() if m.end() == end else self._remove(m), self._buffer
+        )
         keep_from = max(0, len(self._buffer) - self._hold)
         for match in self._forbidden.finditer(self._buffer):
             keep_from = min(keep_from, match.start())
@@ -67,5 +74,5 @@ class OutputGuard:
         return safe
 
     def flush(self) -> str:
-        rest, self._buffer = self._forbidden.sub(REMOVED, self._buffer), ""
+        rest, self._buffer = self._forbidden.sub(self._remove, self._buffer), ""
         return rest

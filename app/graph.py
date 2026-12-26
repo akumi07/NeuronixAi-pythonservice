@@ -13,6 +13,7 @@ from app.agents.planning import planning
 from app.agents.research import research
 from app.contracts import AgentName, RouteEvent, TokenEvent
 from app.llm import AiUnavailable
+from app.metrics import GUARDRAILS
 from app.routing import choose_route
 from app.state import AGENT_NAMES, Services, TurnState, emit, history_of
 
@@ -22,9 +23,11 @@ log = logging.getLogger("app.graph")
 async def guard(state: TurnState, runtime: Runtime[Services]) -> TurnState:
     message = state["message"]
     if guardrails.asks_for_instructions(message):
+        GUARDRAILS.labels("asks_for_instructions").inc()
         return {"refusal": guardrails.REFUSED_INSTRUCTIONS}
     try:
         if await runtime.context.models.is_harmful(message):
+            GUARDRAILS.labels("harmful").inc()
             return {"refusal": guardrails.REFUSED_HARMFUL}
     except AiUnavailable as error:
         # The models refuse harmful requests themselves, so chat goes on without this extra check.

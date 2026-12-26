@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from app import prompts
 from app.contracts import AgentName, HistoryMessage
 from app.llm import AiUnavailable, Models
+from app.metrics import ROUTES, ROUTING
 
 log = logging.getLogger("app.routing")
 
@@ -73,6 +74,9 @@ async def choose_route(
         if selected:
             route.agent, route.reason = selected, "You chose this agent."
         route.build_from_documents = route.build_from_documents and has_documents
+    seconds = time.perf_counter() - started
+    ROUTES.labels(route.agent.value, source).inc()
+    ROUTING.observe(seconds)
     log.info(
         "Routed to %s",
         route.agent.value,
@@ -80,7 +84,7 @@ async def choose_route(
             "agent": route.agent.value,
             "routedBy": source,
             "buildFromDocuments": route.build_from_documents,
-            "routingMs": round((time.perf_counter() - started) * 1000),
+            "routingMs": round(seconds * 1000),
         },
     )
     return route
