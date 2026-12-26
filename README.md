@@ -41,6 +41,12 @@ guardrails (`app/metrics.py`). Set `METRICS_TOKEN`, and let Prometheus send it a
 address is closed. The cost uses `MODEL_PRICES`; add your model there if it is not `gpt-4o-mini`. The Grafana dashboard
 is in the backend repo in `docker/monitoring`.
 
+## Deployment
+`docker build -t neuronix-ai-service .` makes the container. It listens on `PORT` (default 8001). `ENV_FILE` can name a
+mounted file with the settings, so that a hosting platform needs only one secret. `.github/workflows/deploy.yml` puts
+every merge into `main` on Google Cloud Run once the repository variables are set. All steps are in `DEPLOYMENT.md` in the
+backend repo.
+
 ## Test
 ```
 uv run pytest -q
