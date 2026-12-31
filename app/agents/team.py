@@ -13,6 +13,7 @@ from langgraph.runtime import Runtime
 
 from app import prompts
 from app.agents import knowledge, planning, research
+from app.continuation import is_going_on
 from app.contracts import (
     AgentName,
     Citation,
@@ -58,6 +59,10 @@ def _handover(state: TurnState, task: str) -> str:
     """The question for an agent: what the others have found, the user's words, and what to do now."""
     blocks = [as_data(step["text"][:HANDOVER_CHARS], result_of=step["agent"]) for step in _finished(state)]
     return "\n".join([*blocks, f"\nThe user's request: {state['message']}\n\n{task}"])
+
+
+def heading(state: TurnState, agent: AgentName) -> str:
+    return f"## {_title(state, agent)}\n\n"
 
 
 def _title(state: TurnState, agent: AgentName) -> str:
@@ -114,7 +119,7 @@ _STEPS: dict[AgentName, Callable[[TurnState, Services], Awaitable[Output]]] = {
 async def step(state: TurnState, runtime: Runtime[Services]) -> TurnState:
     """Runs the next agent of the team and saves its result."""
     finished = _finished(state)
-    agent = AgentName(state["team"][len(finished)])
+    agent = next_agent(state)
     usage = usage_var.get(None) or Usage()
     tokens = usage.input_tokens, usage.output_tokens
     started = datetime.now(UTC)
@@ -136,7 +141,8 @@ async def step(state: TurnState, runtime: Runtime[Services]) -> TurnState:
         return done
 
     emit(StageEvent(agent=agent, status="started"))
-    emit(TokenEvent(text=f"## {_title(state, agent)}\n\n"))
+    if not is_going_on():
+        emit(TokenEvent(text=heading(state, agent)))
     try:
         output = await _STEPS[agent](state, runtime.context)
     except Exception as error:
@@ -161,6 +167,10 @@ async def step(state: TurnState, runtime: Runtime[Services]) -> TurnState:
     if output.stop:
         changes["team"] = state["team"][: len(finished) + 1]
     return changes
+
+
+def next_agent(state: TurnState) -> AgentName:
+    return AgentName(state["team"][len(_finished(state))])
 
 
 def is_finished(state: TurnState) -> bool:

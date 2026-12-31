@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     research_allowed_domains: list[str] = []  # empty: all public websites
     mcp_servers: list[McpServer] = []  # tools of the planning agent
 
+    # Limits for one message, whatever the agents want to do.
+    max_model_calls_per_turn: int = 20
+    max_tokens_per_turn: int = 80_000
+
     turn_timeout_seconds: float = 240.0  # Java waits a little longer than this
     checkpoint_db_url: SecretStr | None = None  # PostgreSQL; without it, unfinished tasks are kept in memory
     java_base_url: str = "http://localhost:8080"

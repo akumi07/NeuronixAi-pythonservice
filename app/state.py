@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemM
 from langgraph.config import get_stream_writer
 
 from app import prompts
+from app.continuation import go_on_from, take_unfinished
 from app.contracts import ApiModel, HistoryMessage, TokenEvent
 from app.java_client import DocumentSearch
 from app.llm import Models, Role
@@ -79,8 +80,11 @@ def conversation(state: TurnState, instructions: str, question: str | None = Non
 
 
 async def stream_answer(services: Services, role: Role, messages: list[AnyMessage]) -> str:
-    """Streams an answer to the user and returns all of it."""
+    """Streams an answer to the user and returns all of it, also what was written before an interruption."""
     parts = []
+    if before := take_unfinished():
+        parts.append(before)
+        messages = [*messages, *go_on_from(before)]
     async for text in services.models.stream(role, messages):
         emit(TokenEvent(text=text))
         parts.append(text)

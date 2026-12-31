@@ -69,6 +69,83 @@ def test_a_failure_in_the_first_stage_is_an_error(ask, build_task):
     assert ask("Build it", documentIds=[1])[-1][0] == "error"
 
 
+LINES = "".join(f"Line {n} of the answer, with an emoji 🙂.\n" for n in range(12))
+
+
+def resumed(events) -> dict:
+    return next(data for name, data in events if name == "resume")
+
+
+def test_a_single_answer_goes_on_where_it_stopped(ask, models):
+    models.answers["general"] = RuntimeError("the connection broke")
+    question = {"message": "Tell me a long story", "selectedAgent": "general"}
+    ask(**question)
+    models.answers["general"] = "The end."
+    events = ask(**question, resume=True, partialAnswer=LINES + "Line 12 was cut o")
+
+    kept = resumed(events)
+    assert kept == {"keep": len(LINES.encode("utf-16-le")) // 2, "restarted": False}
+    assert events[-1][1]["answer"].strip() == "The end."
+    prompt = models.prompt("general")
+    assert "Line 11 of the answer" in prompt and "cut o" not in prompt
+    assert "Write only what comes next" in prompt
+    assert [role for role, _ in models.calls] == ["general", "general"]
+
+
+def test_the_unfinished_step_of_a_team_goes_on(ask, build_task):
+    build_task.answers["coding"] = RuntimeError("broken")
+    ask("Build it", documentIds=[1])
+    build_task.answers["coding"] = "last_line()"
+    done = ask("Build it", documentIds=[1], resume=True, partialAnswer="## Code\n\n" + LINES)
+    kept, answer = resumed(done), done[-1][1]
+
+    assert kept["keep"] == len(("## Code\n\n" + LINES).encode("utf-16-le")) // 2
+    assert "## Code" not in answer["answer"]  # it is already there
+    # The answer in the chat stays one answer, so it has the steps and sources from before, too.
+    assert answer["stages"] == ["knowledge", "planning", "coding"]
+    assert [c["chunkId"] for c in answer["citations"]] == [1]
+    assert "Line 3 of the answer" in build_task.prompt("coding")
+
+
+@pytest.mark.parametrize("partial", ["", "Too short to keep\n", "## Something else\n" + LINES])
+def test_a_step_starts_again_if_there_is_nothing_to_go_on_from(ask, build_task, partial):
+    build_task.answers["coding"] = RuntimeError("broken")
+    ask("Build it", documentIds=[1])
+    build_task.answers["coding"] = "print()"
+    events = ask("Build it", documentIds=[1], resume=True, partialAnswer=partial)
+
+    assert resumed(events) == {"keep": 0, "restarted": False}
+    assert events[-1][1]["answer"].startswith("## Code")
+
+
+def test_answers_with_sources_start_again(ask, models):
+    """The passages are looked up again, so the numbers of the old text could be wrong."""
+    models.answers["knowledge"] = RuntimeError("broken")
+    question = {"message": "Vacation?", "selectedAgent": "knowledge", "documentIds": [1]}
+    ask(**question)
+    models.answers["knowledge"] = "25 days [1]."
+    events = ask(**question, resume=True, partialAnswer=LINES)
+
+    assert resumed(events) == {"keep": 0, "restarted": False}
+    assert len(events[-1][1]["citations"]) == 1
+
+
+def test_without_a_saved_task_the_question_is_answered_again(ask, models):
+    events = ask("Tell me a story", selectedAgent="general", resume=True, partialAnswer=LINES)
+    assert resumed(events) == {"keep": 0, "restarted": True}
+    assert "Tell me a story" in events[-1][1]["answer"]
+
+
+def test_a_second_failure_can_be_continued_too(ask, build_task):
+    build_task.answers["coding"] = AiUnavailable("down")
+    ask("Build it", documentIds=[1])
+    again = ask("Build it", documentIds=[1], resume=True, partialAnswer="## Code\n\n")[-1][1]
+    assert (again["status"], again["stages"]) == ("interrupted", ["knowledge", "planning"])
+    build_task.answers["coding"] = "print()"
+    done = ask("Build it", documentIds=[1], resume=True, partialAnswer="## Code\n\n")[-1][1]
+    assert (done["status"], done["stages"]) == ("completed", ["knowledge", "planning", "coding"])
+
+
 def new_runner(checkpoints, models, timeout=30.0) -> TurnRunner:
     return TurnRunner(
         build_graph(checkpoints), Services(models, FakeDocuments(), FakeToolBox(), FakeWeb()), timeout

@@ -66,4 +66,6 @@ def test_attacks_and_harmful_requests_are_refused(ask, models):
 
     models.harmful = True
     assert "can't help" in ask("something terrible")[-1][1]["answer"]
-    assert models.calls == []
+    assert [role for role, _ in models.calls] == [
+        "router"
+    ]  # it runs at the same time, but no agent has answered

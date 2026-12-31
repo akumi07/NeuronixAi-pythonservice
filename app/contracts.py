@@ -46,6 +46,8 @@ class ChatTurnRequest(ApiModel):
     document_ids: list[int] = Field(default_factory=list, max_length=100)
     history: list[HistoryMessage] = Field(default_factory=list, max_length=50)
     resume: bool = False  # go on with the stopped task of this conversation
+    # With resume: the text of the part that was not finished. The other fields then describe the original question.
+    partial_answer: str | None = Field(default=None, max_length=400_000)
 
 
 class Citation(ApiModel):
@@ -104,6 +106,20 @@ class RouteEvent(ApiModel):
     team: list[AgentName] = Field(default_factory=list)
 
 
+class ResumeEvent(ApiModel):
+    """After a request with a partial answer, before any new text: how much of that text stays."""
+
+    keep: int = Field(ge=0)  # characters of partialAnswer, counted as in Java and JavaScript
+    restarted: bool = False  # nothing was saved: the whole task starts again, also its finished steps
+
+
+class UsageEvent(ApiModel):
+    """Tokens of this turn so far. Counts for the user's limit if the turn is stopped."""
+
+    input_tokens: int
+    output_tokens: int
+
+
 class StageEvent(ApiModel):
     """One step of a task that several agents work on."""
 
@@ -144,6 +160,8 @@ def event_name(event: ApiModel) -> str:
 
 _EVENT_NAMES: dict[type[ApiModel], str] = {
     RouteEvent: "route",
+    ResumeEvent: "resume",
+    UsageEvent: "usage",
     StageEvent: "stage",
     ToolEvent: "tool",
     TokenEvent: "token",
