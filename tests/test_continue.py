@@ -42,6 +42,19 @@ def test_a_failed_stage_can_be_continued(ask, build_task):
     assert "no longer have" in ask("continue", resume=True)[-1][1]["answer"]
 
 
+def test_the_text_of_a_step_arrives_before_its_end(ask, build_task):
+    """Java remembers how much text there is when a step ends, to go on from there."""
+    build_task.answers["coding"] = AiUnavailable("down")
+    text = ""
+    for name, data in ask("Build it", documentIds=[1]):
+        if name == "token":
+            text += data["text"]
+        elif name == "stage" and (data["agent"], data["status"]) == ("planning", "completed"):
+            assert text.endswith("## Plan\n\nOne file. \n\n")
+            return
+    raise AssertionError("the step never ended")
+
+
 def test_another_user_cannot_continue_the_task(ask, build_task):
     build_task.answers["coding"] = AiUnavailable("down")
     ask("Build it", documentIds=[1])
