@@ -1,6 +1,7 @@
 """What the graph remembers during a turn, and what its steps can use."""
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, TypedDict
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
@@ -73,7 +74,7 @@ def conversation(state: TurnState, instructions: str, question: str | None = Non
             break
         recent.append(HumanMessage(past.content) if past.role == "user" else AIMessage(past.content))
     return [
-        SystemMessage(f"{prompts.COMMON}\n{instructions}"),
+        SystemMessage(f"{prompts.COMMON}\n{instructions}\nToday is {datetime.now(UTC):%d %B %Y}."),
         *reversed(recent),
         HumanMessage(question or state["message"]),
     ]

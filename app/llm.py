@@ -15,13 +15,14 @@ from langchain_openai import ChatOpenAI
 from openai import AsyncOpenAI, OpenAIError
 from pydantic import BaseModel
 
+from app.checks import FENCE
 from app.config import Settings
 from app.metrics import MODEL_ERRORS, CostEstimate
 
 Role = Literal["router", "general", "knowledge", "planning", "coding", "research"]
 T = TypeVar("T", bound=BaseModel)
 
-CUT_OFF_NOTE = "\n\n*The answer reached the length limit. Ask me to go on if you need the rest.*"
+CUT_OFF_NOTE = "*The answer reached the length limit. Ask me to go on if you need the rest.*"
 MODERATION_TIMEOUT_SECONDS = 5
 # Milder categories are left to the model, which handles them well. Blocking them hurts normal users.
 BLOCKED_CATEGORIES = (
@@ -135,13 +136,16 @@ class OpenAiModels:
 
     async def stream(self, role: Role, messages: Sequence[AnyMessage]) -> AsyncIterator[str]:
         start_call(messages)
+        text = ""
         try:
             async for chunk in self._chat(role).astream(messages):
                 self._count(role, chunk)
                 if chunk.text:
+                    text += str(chunk.text)
                     yield str(chunk.text)
                 if chunk.response_metadata.get("finish_reason") == "length":
-                    yield CUT_OFF_NOTE
+                    in_code = text.count(FENCE) % 2 == 1  # then the note would be part of the code
+                    yield (f"\n{FENCE}\n\n" if in_code else "\n\n") + CUT_OFF_NOTE
         except OpenAIError as error:
             raise self._failed(role, error) from error
 

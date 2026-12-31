@@ -10,8 +10,9 @@ from langgraph.runtime import Runtime
 from app import prompts
 from app.contracts import ToolEvent
 from app.guardrails import as_data
+from app.metrics import GUARDRAILS
 from app.state import Services, TurnState, conversation, emit, stream_answer
-from app.tools import CALL_SECONDS
+from app.tools import CALL_SECONDS, refusal_reason
 
 log = logging.getLogger("app.planning")
 
@@ -39,6 +40,7 @@ async def _use_tools(services: Services, messages: list[AnyMessage], tools: list
     """Lets the model call tools until it has what it needs. Returns the results, marked as data."""
     by_name = {tool.name: tool for tool in tools}
     results: list[str] = []
+    earlier: set[str] = set()
     for _ in range(MAX_ROUNDS):
         answer: AIMessage = await services.models.call_tools("planning", messages, tools)
         if not answer.tool_calls:
@@ -46,7 +48,7 @@ async def _use_tools(services: Services, messages: list[AnyMessage], tools: list
         messages.append(answer)
         for number, call in enumerate(answer.tool_calls):
             if number < MAX_CALLS_PER_ROUND:
-                result = await _call(by_name.get(call["name"]), call)
+                result = await _call(by_name.get(call["name"]), call, earlier)
                 results.append(result)
             else:
                 result = "Not run: too many calls at once."
@@ -54,9 +56,12 @@ async def _use_tools(services: Services, messages: list[AnyMessage], tools: list
     return results
 
 
-async def _call(tool: BaseTool | None, call: dict) -> str:
+async def _call(tool: BaseTool | None, call: dict, earlier: set[str]) -> str:
     if tool is None:  # the model made up a name
         return as_data("This tool does not exist.", tool="unknown")
+    if reason := refusal_reason(call["args"], earlier, tool.name):
+        GUARDRAILS.labels("tool_call_refused").inc()
+        return as_data(reason, tool=tool.name)
     emit(ToolEvent(name=tool.name, status="started"))
     try:
         async with asyncio.timeout(CALL_SECONDS):

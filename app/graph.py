@@ -15,7 +15,7 @@ from app.agents.research import research
 from app.contracts import AgentName, RouteEvent, TokenEvent
 from app.llm import AiUnavailable
 from app.metrics import GUARDRAILS
-from app.routing import Route, choose_route
+from app.routing import Route, choose_route, without_inline_text
 from app.state import Services, TurnState, emit, history_of
 
 log = logging.getLogger("app.graph")
@@ -23,7 +23,8 @@ log = logging.getLogger("app.graph")
 
 async def triage(state: TurnState, runtime: Runtime[Services]) -> TurnState:
     """Checks the message and chooses the agents at the same time, so the answer starts sooner."""
-    if guardrails.asks_for_instructions(state["message"]):
+    # Only the request itself: "summarise this: ..." may quote such words.
+    if guardrails.asks_for_instructions(without_inline_text(state["message"])):
         GUARDRAILS.labels("asks_for_instructions").inc()
         return {"refusal": guardrails.REFUSED_INSTRUCTIONS}
     harmful, chosen = await asyncio.gather(

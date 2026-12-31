@@ -13,6 +13,7 @@ from langgraph.runtime import Runtime
 
 from app import prompts
 from app.agents import knowledge, planning, research
+from app.agents.simple import write_code
 from app.continuation import is_going_on
 from app.contracts import (
     AgentName,
@@ -80,7 +81,8 @@ async def _knowledge(state: TurnState, services: Services) -> Output:
         emit(TokenEvent(text=NO_REQUIREMENTS))
         return Output(NO_REQUIREMENTS, stop=True)
     question = f"{knowledge.passages(chunks)}\n\nThe user's request: {state['message']}"
-    text = await stream_answer(services, "knowledge", conversation(state, prompts.REQUIREMENTS, question))
+    messages = conversation(state, prompts.REQUIREMENTS, question)
+    text = await knowledge.stream_with_sources(services, "knowledge", messages, range(1, len(chunks) + 1))
     return Output(text, knowledge.cited(text, chunks), numbers=len(chunks))
 
 
@@ -105,7 +107,7 @@ async def _coding(state: TurnState, services: Services) -> Output:
     question = _handover(
         state, "Write the code. Follow the plan and the requirements above, if there are any."
     )
-    return Output(await stream_answer(services, "coding", conversation(state, prompts.CODING, question)))
+    return Output(await write_code(services, conversation(state, prompts.CODING, question)))
 
 
 _STEPS: dict[AgentName, Callable[[TurnState, Services], Awaitable[Output]]] = {

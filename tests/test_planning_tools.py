@@ -7,6 +7,7 @@ import uvicorn
 from langchain_core.messages import AIMessage
 from langchain_core.tools import tool
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 
 from app.tools import McpServer, McpToolBox
 
@@ -43,7 +44,7 @@ def test_the_planner_uses_tools_and_shows_them(ask, models, services):
 
 def test_the_number_of_calls_is_limited(ask, models, services):
     services.tools.tools = [list_events]
-    models.tool_answers = [calling("list_events", *"abcdef") for _ in range(10)]
+    models.tool_answers = [calling("list_events", *(f"{n}{d}" for d in "abcdef")) for n in range(10)]
     events = ask("Plan", selectedAgent="planning")
 
     assert len([1 for name, data in events if name == "tool" and data["status"] == "started"]) == 9
@@ -54,8 +55,9 @@ def test_the_number_of_calls_is_limited(ask, models, services):
 def mcp_url():
     """A real MCP server on this computer with two tools."""
     server = FastMCP("test", stateless_http=True)
-    server.tool()(lambda_tool("allowed"))
-    server.tool()(lambda_tool("delete_everything"))
+    server.tool(annotations=ToolAnnotations(readOnlyHint=True))(lambda_tool("allowed"))
+    server.tool(annotations=ToolAnnotations(readOnlyHint=False))(lambda_tool("delete_everything"))
+    server.tool()(lambda_tool("undeclared"))
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -94,3 +96,44 @@ async def test_only_listed_tools_of_a_real_server_are_offered(mcp_url):
 
     assert [t.name for t in tools] == ["allowed"]
     assert "allowed got hi" in str(await tools[0].ainvoke({"text": "hi"}))
+
+
+@pytest.mark.anyio
+async def test_tools_that_change_things_are_never_used(mcp_url):
+    async def offered(**fields):
+        tools = ["allowed", "delete_everything", "undeclared"]
+        box = McpToolBox([McpServer(name="local", url=mcp_url, tools=tools, **fields)])
+        return [tool.name for tool in await box.load()]
+
+    assert await offered() == ["allowed"]
+    assert await offered(trusted=True) == ["allowed", "undeclared"]
+
+
+def test_the_code_refuses_calls_whatever_the_model_wants(ask, models, services):
+    """The model may have been tricked by a document, so these rules are not only in its instructions."""
+    seen = []
+
+    @tool
+    def look_up(day: str) -> str:
+        """Looks something up."""
+        seen.append(day)
+        return "result"
+
+    services.tools.tools = [look_up]
+    key = "sk-" + "a1B2" * 8
+    models.tool_answers = [calling("look_up", "Monday", key), calling("look_up", "Monday", "x" * 5000)]
+    ask(f"Plan with my key {key}", selectedAgent="planning")
+
+    assert seen == ["Monday"]
+    prompt = models.prompt("planning")
+    for reason in ("keys and passwords", "same call as before", "too long"):
+        assert reason in prompt
+
+
+@pytest.mark.parametrize("agent", ["general", "coding", "knowledge", "research"])
+def test_only_the_planning_agent_gets_tools(ask, models, services, agent):
+    services.tools.tools = [list_events]
+    models.tool_answers = [calling("list_events", "Monday")]
+    events = ask("Use a tool", selectedAgent=agent, documentIds=[1])
+    assert "list_events" not in str([data for name, data in events if name == "tool"])
+    assert len(models.tool_answers) == 1  # never asked

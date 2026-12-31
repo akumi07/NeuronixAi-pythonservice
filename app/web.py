@@ -35,6 +35,7 @@ class SearchResult:
     title: str
     url: str
     text: str
+    published: str = ""
 
 
 class WebSearch(Protocol):
@@ -138,7 +139,10 @@ class TavilySearch:
         try:
             response = await self._client.post("/search", json=body)
             response.raise_for_status()
-            return [SearchResult(r["title"], r["url"], r["content"]) for r in response.json()["results"]]
+            return [
+                SearchResult(r["title"], r["url"], r["content"], str(r.get("published_date") or ""))
+                for r in response.json()["results"]
+            ]
         except (httpx.HTTPError, KeyError, ValueError) as error:
             raise WebError(f"Search failed: {type(error).__name__}") from error
 

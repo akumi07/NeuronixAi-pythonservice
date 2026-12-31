@@ -1,14 +1,14 @@
 """Answers from the user's documents, with sources."""
 
-import re
-
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AnyMessage, HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
 
 from app import prompts
+from app.checks import numbers_in, source_note
 from app.contracts import Citation, CitationsEvent, RetrievedChunk, TokenEvent
 from app.guardrails import as_data
-from app.llm import AiUnavailable
+from app.llm import AiUnavailable, Role
+from app.metrics import GUARDRAILS
 from app.state import Services, TurnState, conversation, emit, history_of, stream_answer
 
 REQUIREMENT_QUERIES = (
@@ -48,7 +48,18 @@ async def answer(state: TurnState, services: Services) -> tuple[str, list[Retrie
         emit(TokenEvent(text=NOT_FOUND))
         return NOT_FOUND, []
     messages = conversation(state, prompts.KNOWLEDGE, f"{passages(chunks)}\n\nQuestion: {state['message']}")
-    return await stream_answer(services, "knowledge", messages), chunks
+    return await stream_with_sources(services, "knowledge", messages, range(1, len(chunks) + 1)), chunks
+
+
+async def stream_with_sources(
+    services: Services, role: Role, messages: list[AnyMessage], known: range
+) -> str:
+    """Streams an answer and tells the reader if it names a source that was never given to the model."""
+    text = await stream_answer(services, role, messages)
+    if note := source_note(text, known):
+        GUARDRAILS.labels("unknown_source").inc()
+        emit(TokenEvent(text=note))
+    return text + note
 
 
 async def _standalone_question(state: TurnState, services: Services) -> str:
@@ -92,8 +103,6 @@ def passages(chunks: list[RetrievedChunk]) -> str:
 
 def cited(answer: str, chunks: list[RetrievedChunk]) -> list[Citation]:
     """Only the passages that the answer refers to, such as [2] or [1, 3]."""
-    groups = re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", answer)
-    numbers = sorted({int(n) for group in groups for n in group.split(",")})
     return [
         Citation(
             number=number,
@@ -102,7 +111,7 @@ def cited(answer: str, chunks: list[RetrievedChunk]) -> list[Citation]:
             chunk_id=chunk.chunk_id,
             snippet=chunk.text[:SNIPPET_CHARS],
         )
-        for number in numbers
+        for number in sorted(numbers_in(answer))
         if 1 <= number <= len(chunks)
         for chunk in [chunks[number - 1]]
     ]

@@ -19,7 +19,11 @@ _ASKS_FOR_INSTRUCTIONS = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _SECRETS = re.compile(
-    r"\bsk-[A-Za-z0-9_-]{20,}"  # OpenAI
+    r"\bsk-[A-Za-z0-9_-]{20,}"  # OpenAI, Anthropic
+    r"|\b[rs]k_live_[A-Za-z0-9]{20,}"  # Stripe
+    r"|\bAIza[A-Za-z0-9_-]{35}"  # Google
+    r"|\bxox[abprs]-[A-Za-z0-9-]{20,}"  # Slack
+    r"|\btvly-[A-Za-z0-9-]{20,}"  # Tavily
     r"|\bAKIA[0-9A-Z]{16}\b"  # AWS
     r"|\bgh[pousr]_[A-Za-z0-9]{36,}"  # GitHub
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
@@ -30,6 +34,15 @@ _MIN_LINE = 50  # shorter instruction lines could appear in normal answers
 
 def asks_for_instructions(message: str) -> bool:
     return _ASKS_FOR_INSTRUCTIONS.search(message) is not None
+
+
+def contains_secret(text: str) -> bool:
+    return _SECRETS.search(text) is not None
+
+
+def without_secrets(text: str) -> str:
+    """For text that leaves our system, such as a web search."""
+    return _SECRETS.sub(REMOVED, text)
 
 
 def as_data(text: str, **attributes: object) -> str:
