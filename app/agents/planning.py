@@ -23,13 +23,16 @@ RESULT_CHARS = 6000
 async def planning(state: TurnState, runtime: Runtime[Services]) -> TurnState:
     services = runtime.context
     messages = conversation(state, prompts.PLANNING)
-    if tools := await services.tools.load():
-        results = await _use_tools(services, conversation(state, prompts.PLANNING_TOOLS), tools)
-        if results:
-            question = "\n".join(results) + f"\n\nThe user's request: {state['message']}"
-            messages[-1] = HumanMessage(question)
+    if facts := await collect_facts(state, services):
+        messages[-1] = HumanMessage("\n".join(facts) + f"\n\nThe user's request: {state['message']}")
     await stream_answer(services, "planning", messages)
     return {}
+
+
+async def collect_facts(state: TurnState, services: Services) -> list[str]:
+    """What the tools say about the request. Text from documents or websites is never given to a tool."""
+    tools = await services.tools.load()
+    return await _use_tools(services, conversation(state, prompts.PLANNING_TOOLS), tools) if tools else []
 
 
 async def _use_tools(services: Services, messages: list[AnyMessage], tools: list[BaseTool]) -> list[str]:

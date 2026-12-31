@@ -111,6 +111,8 @@ def test_response_serialises_to_contract_shape():
         "citations": [],
         "sources": [],
         "stages": [],
+        "team": [],
+        "steps": [],
         "threadId": "42",
         "status": "completed",
         "usage": {"inputTokens": 0, "outputTokens": 0},

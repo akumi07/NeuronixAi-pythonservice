@@ -11,7 +11,7 @@ from pathlib import Path
 
 from app.config import get_settings
 from app.llm import AiUnavailable, OpenAiModels
-from app.routing import Route, _ask_model, keyword_route
+from app.routing import Route, ask_model, keyword_route
 
 CASES = [
     json.loads(line)
@@ -20,9 +20,17 @@ CASES = [
 
 
 def is_right(case: dict, route: Route) -> bool:
-    if case["build"]:
-        return route.build_from_documents
-    return route.agent.value in case["agents"] and not route.build_from_documents
+    if "team" in case:
+        return [agent.value for agent in route.team] == case["team"]
+    return route.agent.value in case["agents"] and not route.team
+
+
+def expected(case: dict) -> str:
+    return "+".join(case["team"]) if "team" in case else "/".join(case["agents"])
+
+
+def chosen(route: Route) -> str:
+    return "+".join(agent.value for agent in route.team) or route.agent.value
 
 
 def evaluate_keywords() -> list[tuple[dict, Route]]:
@@ -31,7 +39,7 @@ def evaluate_keywords() -> list[tuple[dict, Route]]:
 
 async def evaluate_model() -> list[tuple[dict, Route]]:
     models = OpenAiModels(get_settings())
-    return [(case, await _ask_model(models, case["message"], case["documents"], [])) for case in CASES]
+    return [(case, await ask_model(models, case["message"], case["documents"], [])) for case in CASES]
 
 
 def main() -> None:
@@ -41,7 +49,7 @@ def main() -> None:
         sys.exit(f"The router model failed: {error}")
     wrong = [(case, route) for case, route in results if not is_right(case, route)]
     for case, route in wrong:
-        print(f"WRONG  {route.agent.value:<9} expected {'/'.join(case['agents']):<16} {case['message']}")
+        print(f"WRONG  {chosen(route):<16} expected {expected(case):<16} {case['message'][:90]}")
     print(f"{len(results) - len(wrong)} of {len(results)} right")
 
 

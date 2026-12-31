@@ -27,6 +27,12 @@ FIRST_TEXT = Histogram(
     ["agent"],
     buckets=(0.25, 0.5, 1, 2, 3, 5, 8, 15, 30, 60),
 )
+STEPS = Histogram(
+    "neuronix_ai_step_seconds",
+    "Time for one agent's part of a team task",
+    ["agent", "status"],
+    buckets=(1, 2, 4, 8, 15, 30, 60, 120),
+)
 ROUTES = Counter("neuronix_ai_routes", "Messages per agent, and who chose it", ["agent", "routed_by"])
 ROUTING = Histogram(
     "neuronix_ai_routing_seconds",

@@ -18,6 +18,7 @@ from app.contracts import (
     RouteEvent,
     SourcesEvent,
     StageEvent,
+    StepResult,
     TokenEvent,
     TokenUsage,
     ToolEvent,
@@ -38,6 +39,7 @@ _NOTHING = object()
 
 def _new_state(request: ChatTurnRequest) -> TurnState:
     return {
+        "task_id": request.request_id,
         "user_id": request.user_id,
         "message": request.message,
         "selected_agent": request.selected_agent.value if request.selected_agent else None,
@@ -65,7 +67,8 @@ class TurnRunner:
         answer: list[str] = []
         citations: list[Citation] = []
         sources: list[WebSource] = []
-        stages: list[AgentName] = []
+        steps: list[StepResult] = []
+        team: list[AgentName] = []
         agent, reason = request.selected_agent or AgentName.GENERAL, ""
         outcome = "stopped"
         events: asyncio.Queue[ApiModel | None] = asyncio.Queue()
@@ -94,9 +97,9 @@ class TurnRunner:
                     sources += event.sources
                     continue
                 if isinstance(event, RouteEvent):
-                    agent, reason = event.agent, event.route_reason
-                elif isinstance(event, StageEvent) and event.status == "completed":
-                    stages.append(event.agent)
+                    agent, reason, team = event.agent, event.route_reason, event.team
+                elif isinstance(event, StageEvent) and event.result:
+                    steps.append(event.result)
                 elif isinstance(event, ToolEvent) and event.status != "started":
                     TOOLS.labels(event.name, event.status).inc()
                 yield event
@@ -113,7 +116,9 @@ class TurnRunner:
                 route_reason=reason,
                 citations=citations,
                 sources=sources,
-                stages=stages,
+                stages=[step.agent for step in steps if step.status == "completed"],
+                team=team,
+                steps=steps,
                 thread_id=str(request.conversation_id),
                 status="interrupted" if interrupted else "completed",
                 usage=TokenUsage(input_tokens=usage.input_tokens, output_tokens=usage.output_tokens),
@@ -165,6 +170,8 @@ class TurnRunner:
         saved = await self._graph.aget_state(self._config(request))
         if not saved.next or saved.values.get("user_id") != request.user_id:
             return None
+        if "agent" in saved.values and "team" not in saved.values:
+            return None  # saved by an older version, whose steps no longer exist
         return saved.values
 
     async def _resume(self, request: ChatTurnRequest, events: asyncio.Queue) -> object:
@@ -177,7 +184,9 @@ class TurnRunner:
             events.put_nowait(TokenEvent(text=NOTHING_TO_CONTINUE))
             return _NOTHING
         if saved.get("agent"):
-            events.put_nowait(RouteEvent(agent=AgentName(saved["agent"]), route_reason=saved["route_reason"]))
+            events.put_nowait(
+                RouteEvent(agent=saved["agent"], route_reason=saved["route_reason"], team=saved["team"])
+            )
         return None
 
     async def _can_continue(self, request: ChatTurnRequest) -> bool:
@@ -187,7 +196,7 @@ class TurnRunner:
         except Exception:
             log.exception("Saved tasks cannot be read")
             return False
-        return saved is not None and bool(saved.get("requirements"))
+        return saved is not None and bool(saved.get("finished"))
 
     @staticmethod
     async def _outcome(work: asyncio.Task) -> ErrorEvent | None:

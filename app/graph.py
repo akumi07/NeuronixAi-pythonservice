@@ -7,7 +7,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
 from app import guardrails
-from app.agents import build, simple
+from app.agents import simple, team
 from app.agents.knowledge import knowledge
 from app.agents.planning import planning
 from app.agents.research import research
@@ -15,7 +15,7 @@ from app.contracts import AgentName, RouteEvent, TokenEvent
 from app.llm import AiUnavailable
 from app.metrics import GUARDRAILS
 from app.routing import choose_route
-from app.state import AGENT_NAMES, Services, TurnState, emit, history_of
+from app.state import Services, TurnState, emit, history_of
 
 log = logging.getLogger("app.graph")
 
@@ -51,12 +51,12 @@ async def route(state: TurnState, runtime: Runtime[Services]) -> TurnState:
         bool(state.get("document_ids")),
         history_of(state),
     )
-    agent = AgentName.CODING if chosen.build_from_documents else chosen.agent
-    emit(RouteEvent(agent=agent, route_reason=chosen.reason))
+    emit(RouteEvent(agent=chosen.agent, route_reason=chosen.reason, team=chosen.team))
     return {
-        "agent": agent.value,
+        "agent": chosen.agent.value,
         "route_reason": chosen.reason,
-        "build": chosen.build_from_documents,
+        "team": [agent.value for agent in chosen.team],
+        "finished": [],
     }
 
 
@@ -82,14 +82,8 @@ def build_graph(checkpoints: BaseCheckpointSaver | None = None):
     for name, agent in AGENTS.items():
         graph.add_node(name, agent)
         graph.add_edge(name, END)
-    graph.add_conditional_edges(
-        "route", lambda s: "requirements" if s["build"] else s["agent"], [*AGENT_NAMES, "requirements"]
-    )
-    # From a requirements document to code.
-    graph.add_node("requirements", build.requirements)
-    graph.add_node("plan", build.plan)
-    graph.add_node("code", build.code)
-    graph.add_conditional_edges("requirements", lambda s: "plan" if s["requirements"] else END, ["plan", END])
-    graph.add_edge("plan", "code")
-    graph.add_edge("code", END)
+    graph.add_conditional_edges("route", lambda s: "team" if s["team"] else s["agent"], [*AGENTS, "team"])
+    # One round per agent of the team. It ends, because every round finishes one of at most four steps.
+    graph.add_node("team", team.step)
+    graph.add_conditional_edges("team", lambda s: END if team.is_finished(s) else "team", ["team", END])
     return graph.compile(checkpointer=checkpoints)

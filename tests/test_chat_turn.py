@@ -11,7 +11,8 @@ def test_valid_request_returns_contract_shape(client, auth_headers):
     assert resp.status_code == 200
     data = resp.json()
     assert set(data) == {
-        "answer", "agent", "routeReason", "citations", "sources", "stages", "threadId", "status", "usage",
+        "answer", "agent", "routeReason", "citations", "sources", "stages", "team", "steps",
+        "threadId", "status", "usage",
     }  # fmt: skip
     assert data["agent"] == "general"
     assert data["threadId"] == "42"

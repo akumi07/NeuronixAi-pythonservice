@@ -67,6 +67,20 @@ class TokenUsage(ApiModel):
     output_tokens: int
 
 
+class StepResult(ApiModel):
+    """The record of one agent's part in a team task. Contains no text of the user or the agents."""
+
+    id: str
+    agent: AgentName
+    status: Literal["completed", "failed"]
+    uses: list[AgentName] = Field(default_factory=list)  # whose results it was given
+    started_at: datetime
+    finished_at: datetime
+    input_tokens: int
+    output_tokens: int
+    error: str | None = None  # the kind of error, never its message
+
+
 class ChatTurnResponse(ApiModel):
     answer: str
     agent: AgentName
@@ -74,6 +88,8 @@ class ChatTurnResponse(ApiModel):
     citations: list[Citation] = Field(default_factory=list)
     sources: list[WebSource] = Field(default_factory=list)
     stages: list[AgentName] = Field(default_factory=list)
+    team: list[AgentName] = Field(default_factory=list)  # who should work on it; empty for one agent
+    steps: list[StepResult] = Field(default_factory=list)
     thread_id: str
     status: Literal["completed", "interrupted"]
     usage: TokenUsage = Field(default_factory=lambda: TokenUsage(input_tokens=0, output_tokens=0))
@@ -85,13 +101,15 @@ class ChatTurnResponse(ApiModel):
 class RouteEvent(ApiModel):
     agent: AgentName
     route_reason: str
+    team: list[AgentName] = Field(default_factory=list)
 
 
 class StageEvent(ApiModel):
     """One step of a task that several agents work on."""
 
     agent: AgentName
-    status: Literal["started", "completed"]
+    status: Literal["started", "completed", "failed"]
+    result: StepResult | None = None  # when it is over
 
 
 class ToolEvent(ApiModel):

@@ -10,15 +10,15 @@ from app.contracts import AgentName, ChatTurnRequest, ChatTurnResponse, StageEve
 from app.fakes import FakeDocuments, FakeModels, FakeToolBox, FakeWeb
 from app.graph import build_graph
 from app.llm import AiUnavailable
-from app.routing import Route
+from app.routing import RouterAnswer
 from app.state import Services
 from app.turns import TurnRunner
-from tests.conftest import turn_body
+from tests.conftest import routed, turn_body
 
 
 @pytest.fixture
 def build_task(models):
-    models.parsed[Route] = Route(agent=AgentName.CODING, reason="Build it.", build_from_documents=True)
+    models.parsed[RouterAnswer] = routed("knowledge", "coding", needs_documents=True)
     models.answers |= {"knowledge": "A todo app [1].", "planning": "One file.", "coding": "print()"}
     return models
 

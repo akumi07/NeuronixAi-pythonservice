@@ -5,7 +5,8 @@ from prometheus_client import REGISTRY
 from app.config import ModelPrice, Settings, get_settings
 from app.guardrails import OutputGuard
 from app.llm import OpenAiModels, Usage, usage_var
-from app.routing import Route
+from app.routing import RouterAnswer
+from tests.conftest import routed
 
 
 def value(name: str, **labels) -> float:
@@ -25,7 +26,7 @@ def added():
 
 
 def test_counts_turns_and_routes(ask, models, added):
-    models.parsed[Route] = Route(agent="planning", reason="A plan")
+    models.parsed[RouterAnswer] = routed("planning")
     numbers = [
         ("neuronix_ai_routes_total", {"agent": "planning", "routed_by": "model"}),
         ("neuronix_ai_turn_seconds_count", {"agent": "planning", "outcome": "completed"}),

@@ -31,32 +31,37 @@ class SearchPlan(BaseModel):
 
 
 async def research(state: TurnState, runtime: Runtime[Services]) -> TurnState:
-    services = runtime.context
+    text, results = await answer(state, runtime.context)
+    emit(SourcesEvent(sources=used_sources(text, results)))
+    return {}
+
+
+async def answer(state: TurnState, services: Services, first: int = 1) -> tuple[str, list[SearchResult]]:
+    """Answers from web pages, which are numbered from `first` on, or says why that is not possible."""
     if services.web is None:
         emit(TokenEvent(text=NOT_SET_UP))
-        return {}
+        return NOT_SET_UP, []
     results = await _search(services.web, await _queries(state, services))
     if not results:
         emit(TokenEvent(text=NOTHING_FOUND))
-        return {}
+        return NOTHING_FOUND, []
     texts = await _read_best(services.web, results)
     material = "\n".join(
         as_data(text, source=number, address=result.url.replace('"', "%22"))
-        for number, (result, text) in enumerate(zip(results, texts, strict=True), 1)
+        for number, (result, text) in enumerate(zip(results, texts, strict=True), first)
     )
     question = f"{material}\n\nQuestion: {state['message']}"
-    answer = await stream_answer(services, "research", conversation(state, prompts.RESEARCH, question))
-    used = {int(n) for group in re.findall(r"\[([\d,\s]+)\]", answer) for n in re.findall(r"\d+", group)}
-    emit(
-        SourcesEvent(
-            sources=[
-                WebSource(number=number, title=result.title, url=result.url)
-                for number, result in enumerate(results, 1)
-                if number in used
-            ]
-        )
-    )
-    return {}
+    return await stream_answer(services, "research", conversation(state, prompts.RESEARCH, question)), results
+
+
+def used_sources(text: str, results: list[SearchResult], first: int = 1) -> list[WebSource]:
+    """Only the pages that the answer refers to."""
+    used = {int(n) for group in re.findall(r"\[([\d,\s]+)\]", text) for n in re.findall(r"\d+", group)}
+    return [
+        WebSource(number=number, title=result.title, url=result.url)
+        for number, result in enumerate(results, first)
+        if number in used
+    ]
 
 
 async def _queries(state: TurnState, services: Services) -> list[str]:
