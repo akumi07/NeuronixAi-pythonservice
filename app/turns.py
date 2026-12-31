@@ -107,14 +107,17 @@ class TurnRunner:
                     reported = spent
                     yield spent
                 finished = event is None
-                if finished or isinstance(event, TokenEvent):
-                    text = guard.flush() if finished else guard.feed(event.text)
+                is_text = isinstance(event, TokenEvent)
+                if finished or is_text or isinstance(event, StageEvent):
+                    # The text of a step must arrive before the news that the step is over.
+                    text = guard.feed(event.text) if is_text else guard.flush()
                     if text:
                         if not answer:
                             FIRST_TEXT.labels(agent.value).observe(time.perf_counter() - started)
                         answer.append(text)
                         yield TokenEvent(text=text)
-                    continue
+                    if finished or is_text:
+                        continue
                 if isinstance(event, CitationsEvent):
                     citations += event.citations
                     continue
