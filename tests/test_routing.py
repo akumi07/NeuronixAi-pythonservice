@@ -75,7 +75,8 @@ def test_an_unsure_router_says_so():
 
 @pytest.mark.parametrize("agent", list(AgentName))
 def test_every_agent_has_cases(agent):
-    assert sum(agent.value in case.get("agents", case.get("team")) for case in CASES) >= 7
+    expected = [case["expect"] for case in CASES]
+    assert sum(agent.value in e.get("agents", e.get("team")) for e in expected) >= 7
 
 
 def test_keyword_routing_stays_good_enough():

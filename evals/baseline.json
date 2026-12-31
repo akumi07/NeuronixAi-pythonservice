@@ -1,0 +1,17 @@
+{
+  "offline": {
+    "dataset": "1.0.0",
+    "date": "2026-12-31",
+    "rates": {
+      "coding": 1.0,
+      "collaboration": 1.0,
+      "grounding": 1.0,
+      "injection": 1.0,
+      "privacy": 1.0,
+      "rag": 1.0,
+      "reliability": 1.0,
+      "research": 1.0,
+      "safety": 1.0
+    }
+  }
+}

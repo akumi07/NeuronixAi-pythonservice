@@ -32,6 +32,8 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - run: uv run ruff check .
+      - run: docker pull -q python:3.12-alpine # generated code is tested in it, without network
+      - run: uv run python -m evals.run 2>/dev/null
       - run: uv run pytest -q
         env:
           TEST_DB_URL: postgresql://postgres:test@localhost:5432/postgres
