@@ -8,7 +8,7 @@ from langchain_core.tools import BaseTool
 from pydantic import BaseModel
 
 from app.contracts import RetrievedChunk
-from app.llm import AiUnavailable, Role, T, usage_var
+from app.llm import AiUnavailable, Role, T, start_call, usage_var
 from app.web import SearchResult
 
 
@@ -59,10 +59,10 @@ class FakeModels:
         self.calls: list[tuple[Role, list[AnyMessage]]] = []
 
     def _record(self, role: Role, messages: Sequence[AnyMessage]) -> None:
+        start_call(messages)
         self.calls.append((role, list(messages)))
         if usage := usage_var.get(None):
-            usage.input_tokens += 10
-            usage.output_tokens += 5
+            usage.count(10, 5)
 
     def prompt(self, role: Role) -> str:
         """Everything the last call for this role sent to the model."""

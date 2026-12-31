@@ -1,13 +1,15 @@
 """What the graph remembers during a turn, and what its steps can use."""
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, TypedDict
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
 from langgraph.config import get_stream_writer
 
 from app import prompts
-from app.contracts import AgentName, ApiModel, HistoryMessage, TokenEvent
+from app.continuation import go_on_from, take_unfinished
+from app.contracts import ApiModel, HistoryMessage, TokenEvent
 from app.java_client import DocumentSearch
 from app.llm import Models, Role
 from app.tools import ToolBox
@@ -16,9 +18,21 @@ from app.web import WebSearch
 HISTORY_CHARS = 24_000  # about 6,000 tokens
 
 
+class FinishedStep(TypedDict):
+    """What one agent of a team has handed over."""
+
+    agent: str
+    text: str
+    numbers: int
+    citations: list[dict[str, Any]]
+    sources: list[dict[str, Any]]
+    result: dict[str, Any]
+
+
 class TurnState(TypedDict, total=False):
     """Plain values only (no classes), so it can be saved and read again after an update."""
 
+    task_id: str
     user_id: int
     message: str
     selected_agent: str | None
@@ -26,10 +40,9 @@ class TurnState(TypedDict, total=False):
     history: list[dict[str, Any]]
     agent: str
     route_reason: str
-    build: bool
+    team: list[str]  # empty if one agent answers alone
+    finished: list[FinishedStep]
     refusal: str
-    requirements: str
-    plan: str
 
 
 @dataclass(frozen=True)
@@ -61,19 +74,19 @@ def conversation(state: TurnState, instructions: str, question: str | None = Non
             break
         recent.append(HumanMessage(past.content) if past.role == "user" else AIMessage(past.content))
     return [
-        SystemMessage(f"{prompts.COMMON}\n{instructions}"),
+        SystemMessage(f"{prompts.COMMON}\n{instructions}\nToday is {datetime.now(UTC):%d %B %Y}."),
         *reversed(recent),
         HumanMessage(question or state["message"]),
     ]
 
 
 async def stream_answer(services: Services, role: Role, messages: list[AnyMessage]) -> str:
-    """Streams an answer to the user and returns all of it."""
+    """Streams an answer to the user and returns all of it, also what was written before an interruption."""
     parts = []
+    if before := take_unfinished():
+        parts.append(before)
+        messages = [*messages, *go_on_from(before)]
     async for text in services.models.stream(role, messages):
         emit(TokenEvent(text=text))
         parts.append(text)
     return "".join(parts)
-
-
-AGENT_NAMES = [agent.value for agent in AgentName]

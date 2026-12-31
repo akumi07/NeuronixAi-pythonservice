@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.fakes import FakeModels
+from app.routing import RouterAnswer
 
 TEST_TOKEN = "test-internal-token"
 STREAM = "/internal/v1/chat/stream"
@@ -55,6 +56,11 @@ def ask(client, auth_headers):
         return events
 
     return send
+
+
+def routed(*agents: str, reason="Because.", sure=True, needs_documents=False) -> RouterAnswer:
+    """What the router model answers."""
+    return RouterAnswer(agents=list(agents), reason=reason, sure=sure, needs_documents=needs_documents)
 
 
 def turn_body(**overrides) -> dict:

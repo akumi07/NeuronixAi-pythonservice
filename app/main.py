@@ -67,6 +67,8 @@ def create_app() -> FastAPI:
                 create_services(settings),
                 settings.turn_timeout_seconds,
                 [secret.get_secret_value() for secret in secrets if secret],
+                settings.max_model_calls_per_turn,
+                settings.max_tokens_per_turn,
             )
             yield
 

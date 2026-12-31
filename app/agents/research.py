@@ -3,24 +3,30 @@
 import asyncio
 import logging
 import re
+from collections import Counter
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
 from pydantic import BaseModel
 
 from app import prompts
+from app.agents.knowledge import stream_with_sources
+from app.checks import numbers_in
 from app.contracts import SourcesEvent, TokenEvent, ToolEvent, WebSource
-from app.guardrails import as_data
+from app.guardrails import as_data, without_secrets
 from app.llm import AiUnavailable
-from app.state import Services, TurnState, conversation, emit, history_of, stream_answer
+from app.state import Services, TurnState, conversation, emit, history_of
 from app.web import SearchResult, WebError, WebSearch
 
 log = logging.getLogger("app.research")
 
 MAX_QUERIES = 3
 MAX_SOURCES = 8
+PER_SITE = 3
 PAGES_TO_READ = 3
 PAGE_CHARS = 6000
+_TRACKING = frozenset({"gclid", "fbclid", "ref"})
 
 NOT_SET_UP = "Web search is not set up on this server, so I can't research this."
 NOTHING_FOUND = "I couldn't find anything useful on the web about this."
@@ -31,32 +37,48 @@ class SearchPlan(BaseModel):
 
 
 async def research(state: TurnState, runtime: Runtime[Services]) -> TurnState:
-    services = runtime.context
+    text, results = await answer(state, runtime.context)
+    emit(SourcesEvent(sources=used_sources(text, results)))
+    return {}
+
+
+async def answer(state: TurnState, services: Services, first: int = 1) -> tuple[str, list[SearchResult]]:
+    """Answers from web pages, which are numbered from `first` on, or says why that is not possible."""
     if services.web is None:
         emit(TokenEvent(text=NOT_SET_UP))
-        return {}
+        return NOT_SET_UP, []
     results = await _search(services.web, await _queries(state, services))
     if not results:
         emit(TokenEvent(text=NOTHING_FOUND))
-        return {}
+        return NOTHING_FOUND, []
     texts = await _read_best(services.web, results)
     material = "\n".join(
-        as_data(text, source=number, address=result.url.replace('"', "%22"))
-        for number, (result, text) in enumerate(zip(results, texts, strict=True), 1)
+        _source(number, result, text)
+        for number, (result, text) in enumerate(zip(results, texts, strict=True), first)
     )
     question = f"{material}\n\nQuestion: {state['message']}"
-    answer = await stream_answer(services, "research", conversation(state, prompts.RESEARCH, question))
-    used = {int(n) for group in re.findall(r"\[([\d,\s]+)\]", answer) for n in re.findall(r"\d+", group)}
-    emit(
-        SourcesEvent(
-            sources=[
-                WebSource(number=number, title=result.title, url=result.url)
-                for number, result in enumerate(results, 1)
-                if number in used
-            ]
-        )
-    )
-    return {}
+    messages = conversation(state, prompts.RESEARCH, question)
+    known = range(first, first + len(results))
+    return await stream_with_sources(services, "research", messages, known), results
+
+
+def _source(number: int, result: SearchResult, text: str) -> str:
+    details = {"address": result.url.replace('"', "%22")}
+    if re.fullmatch(r"[\w ,:+-]{4,40}", result.published):
+        details["published"] = result.published
+    if text == result.text:
+        details["summary"] = "yes"  # the page itself was not read
+    return as_data(text, source=number, **details)
+
+
+def used_sources(text: str, results: list[SearchResult], first: int = 1) -> list[WebSource]:
+    """Only the pages that the answer refers to."""
+    used = numbers_in(text)
+    return [
+        WebSource(number=number, title=result.title, url=result.url)
+        for number, result in enumerate(results, first)
+        if number in used
+    ]
 
 
 async def _queries(state: TurnState, services: Services) -> list[str]:
@@ -68,8 +90,9 @@ async def _queries(state: TurnState, services: Services) -> list[str]:
     try:
         plan = await services.models.parse("router", messages, SearchPlan)
     except AiUnavailable:
-        return [state["message"][:300]]
-    return [query[:300] for query in plan.queries[:MAX_QUERIES] if query.strip()] or [state["message"][:300]]
+        plan = SearchPlan(queries=[])
+    queries = [query for query in plan.queries[:MAX_QUERIES] if query.strip()] or [state["message"]]
+    return [without_secrets(query)[:300] for query in queries]
 
 
 async def _search(web: WebSearch, queries: list[str]) -> list[SearchResult]:
@@ -85,12 +108,33 @@ async def _search(web: WebSearch, queries: list[str]) -> list[SearchResult]:
         else:
             lists.append(answer)
     emit(ToolEvent(name="web search", status="completed" if lists else "failed"))
+    return _best(lists)
+
+
+def _best(lists: list[list[SearchResult]]) -> list[SearchResult]:
+    """Each page once, and not everything from one website, so the answer rests on several sources."""
     found: dict[str, SearchResult] = {}
+    per_site: Counter[str] = Counter()
     for rank in range(max(map(len, lists), default=0)):
-        for results in lists:
-            if rank < len(results) and results[rank].url.startswith(("https://", "http://")):
-                found.setdefault(results[rank].url, results[rank])
+        for result in (results[rank] for results in lists if rank < len(results)):
+            page, site = _page_key(result.url)
+            if page and page not in found and per_site[site] < PER_SITE:
+                found[page] = result
+                per_site[site] += 1
     return list(found.values())[:MAX_SOURCES]
+
+
+def _page_key(url: str) -> tuple[str, str]:
+    """The same for addresses that differ only in tracking or "www". Empty if it is not a web address."""
+    try:
+        parts = urlsplit(url)
+        site = (parts.hostname or "").removeprefix("www.")
+    except ValueError:
+        return "", ""
+    if parts.scheme not in ("http", "https") or not site:
+        return "", ""
+    query = [(k, v) for k, v in parse_qsl(parts.query) if not k.startswith("utm_") and k not in _TRACKING]
+    return f"{site}{parts.path.rstrip('/')}?{urlencode(query)}", site
 
 
 async def _read_best(web: WebSearch, results: list[SearchResult]) -> list[str]:

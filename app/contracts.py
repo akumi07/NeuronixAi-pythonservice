@@ -46,6 +46,8 @@ class ChatTurnRequest(ApiModel):
     document_ids: list[int] = Field(default_factory=list, max_length=100)
     history: list[HistoryMessage] = Field(default_factory=list, max_length=50)
     resume: bool = False  # go on with the stopped task of this conversation
+    # With resume: the text of the part that was not finished. The other fields then describe the original question.
+    partial_answer: str | None = Field(default=None, max_length=400_000)
 
 
 class Citation(ApiModel):
@@ -67,6 +69,20 @@ class TokenUsage(ApiModel):
     output_tokens: int
 
 
+class StepResult(ApiModel):
+    """The record of one agent's part in a team task. Contains no text of the user or the agents."""
+
+    id: str
+    agent: AgentName
+    status: Literal["completed", "failed"]
+    uses: list[AgentName] = Field(default_factory=list)  # whose results it was given
+    started_at: datetime
+    finished_at: datetime
+    input_tokens: int
+    output_tokens: int
+    error: str | None = None  # the kind of error, never its message
+
+
 class ChatTurnResponse(ApiModel):
     answer: str
     agent: AgentName
@@ -74,6 +90,8 @@ class ChatTurnResponse(ApiModel):
     citations: list[Citation] = Field(default_factory=list)
     sources: list[WebSource] = Field(default_factory=list)
     stages: list[AgentName] = Field(default_factory=list)
+    team: list[AgentName] = Field(default_factory=list)  # who should work on it; empty for one agent
+    steps: list[StepResult] = Field(default_factory=list)
     thread_id: str
     status: Literal["completed", "interrupted"]
     usage: TokenUsage = Field(default_factory=lambda: TokenUsage(input_tokens=0, output_tokens=0))
@@ -85,13 +103,29 @@ class ChatTurnResponse(ApiModel):
 class RouteEvent(ApiModel):
     agent: AgentName
     route_reason: str
+    team: list[AgentName] = Field(default_factory=list)
+
+
+class ResumeEvent(ApiModel):
+    """After a request with a partial answer, before any new text: how much of that text stays."""
+
+    keep: int = Field(ge=0)  # characters of partialAnswer, counted as in Java and JavaScript
+    restarted: bool = False  # nothing was saved: the whole task starts again, also its finished steps
+
+
+class UsageEvent(ApiModel):
+    """Tokens of this turn so far. Counts for the user's limit if the turn is stopped."""
+
+    input_tokens: int
+    output_tokens: int
 
 
 class StageEvent(ApiModel):
     """One step of a task that several agents work on."""
 
     agent: AgentName
-    status: Literal["started", "completed"]
+    status: Literal["started", "completed", "failed"]
+    result: StepResult | None = None  # when it is over
 
 
 class ToolEvent(ApiModel):
@@ -126,6 +160,8 @@ def event_name(event: ApiModel) -> str:
 
 _EVENT_NAMES: dict[type[ApiModel], str] = {
     RouteEvent: "route",
+    ResumeEvent: "resume",
+    UsageEvent: "usage",
     StageEvent: "stage",
     ToolEvent: "tool",
     TokenEvent: "token",

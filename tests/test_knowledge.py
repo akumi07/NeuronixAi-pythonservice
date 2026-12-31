@@ -1,10 +1,11 @@
 import httpx
 import pytest
 
-from app.contracts import AgentName, RetrievedChunk
+from app.contracts import RetrievedChunk
 from app.java_client import DocumentsUnavailable, JavaDocumentSearch
 from app.logging_setup import correlation_id_var
-from app.routing import Route
+from app.routing import RouterAnswer
+from tests.conftest import routed
 
 
 def chunk(number: int, text: str, score: float = 0.6) -> RetrievedChunk:
@@ -55,9 +56,7 @@ def test_follow_up_questions_are_completed_before_searching(ask, models, service
 
 
 def test_a_requirements_document_becomes_code_in_three_stages(ask, models):
-    models.parsed[Route] = Route(
-        agent=AgentName.CODING, reason="You want this built.", build_from_documents=True
-    )
+    models.parsed[RouterAnswer] = routed("knowledge", "coding", needs_documents=True)
     models.answers |= {
         "knowledge": "A todo app [1].",
         "planning": "Use one file.",
@@ -79,7 +78,7 @@ def test_a_requirements_document_becomes_code_in_three_stages(ask, models):
 
 def test_nothing_is_built_without_requirements(ask, models, services):
     services.documents.chunks = []
-    models.parsed[Route] = Route(agent=AgentName.CODING, reason="Build", build_from_documents=True)
+    models.parsed[RouterAnswer] = routed("knowledge", "coding", needs_documents=True)
     done = ask("Build it", documentIds=[9])[-1][1]
 
     assert done["stages"] == ["knowledge"]
