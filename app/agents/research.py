@@ -29,6 +29,7 @@ PAGE_CHARS = 6000
 _TRACKING = frozenset({"gclid", "fbclid", "ref"})
 
 NOT_SET_UP = "Web search is not set up on this server, so I can't research this."
+SEARCH_DOWN = "The web search is not working right now, so I can't research this. Please try again later."
 NOTHING_FOUND = "I couldn't find anything useful on the web about this."
 
 
@@ -48,6 +49,9 @@ async def answer(state: TurnState, services: Services, first: int = 1) -> tuple[
         emit(TokenEvent(text=NOT_SET_UP))
         return NOT_SET_UP, []
     results = await _search(services.web, await _queries(state, services))
+    if results is None:
+        emit(TokenEvent(text=SEARCH_DOWN))
+        return SEARCH_DOWN, []
     if not results:
         emit(TokenEvent(text=NOTHING_FOUND))
         return NOTHING_FOUND, []
@@ -95,8 +99,8 @@ async def _queries(state: TurnState, services: Services) -> list[str]:
     return [without_secrets(query)[:300] for query in queries]
 
 
-async def _search(web: WebSearch, queries: list[str]) -> list[SearchResult]:
-    """The results of all queries, each address once, best results first."""
+async def _search(web: WebSearch, queries: list[str]) -> list[SearchResult] | None:
+    """The results of all queries, each address once, best results first. None if no search worked."""
     emit(ToolEvent(name="web search", status="started"))
     answers = await asyncio.gather(*(web.search(query) for query in queries), return_exceptions=True)
     lists = []
@@ -108,7 +112,7 @@ async def _search(web: WebSearch, queries: list[str]) -> list[SearchResult]:
         else:
             lists.append(answer)
     emit(ToolEvent(name="web search", status="completed" if lists else "failed"))
-    return _best(lists)
+    return _best(lists) if lists else None
 
 
 def _best(lists: list[list[SearchResult]]) -> list[SearchResult]:

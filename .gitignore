@@ -13,3 +13,4 @@ wheels/
 
 # Secrets
 .env
+evals/last-run.json

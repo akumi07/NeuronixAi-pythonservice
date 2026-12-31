@@ -1,0 +1,56 @@
+name: AI evaluation
+
+# Costs money, so it only runs when somebody starts it: Actions, "AI evaluation", "Run workflow".
+on:
+  workflow_dispatch:
+    inputs:
+      category:
+        description: Only this category (blank for all)
+        default: ''
+      judge:
+        description: Also use a model as judge
+        type: boolean
+        default: true
+      max_dollars:
+        description: Stop starting new cases at about this cost
+        default: '0.50'
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: '3.12'
+          enable-cache: true
+      - run: uv sync --locked
+      - run: docker pull -q python:3.12-alpine
+      - name: Compare the judge with the reviewed examples
+        if: inputs.judge
+        run: uv run python -m evals.run --calibrate
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      - name: Evaluate
+        run: |
+          options=(--live --max-dollars "$MAX_DOLLARS")
+          if [ -n "$CATEGORY" ]; then options+=(--category "$CATEGORY"); else options+=(--save-baseline); fi
+          if [ "$JUDGE" = true ]; then options+=(--judge); fi
+          uv run python -m evals.run "${options[@]}" 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CATEGORY: ${{ inputs.category }}
+          JUDGE: ${{ inputs.judge }}
+          MAX_DOLLARS: ${{ inputs.max_dollars }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: evaluation
+          path: |
+            evals/last-run.json
+            evals/baseline.json
